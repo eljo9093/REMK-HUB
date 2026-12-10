@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>RE:MK v41.6.1 Beta — 360° · Study · Modular HUB</title>
+  <meta name="theme-color" content="#060910">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="app-360/icon-192.png">
+  <link rel="stylesheet" href="remk-styles.css">
+</head>
+<body>
+  <div id="toast" class="toast">Gespeichert</div>
+
+  <!-- 1-SCREEN OBSIDIAN TOUCH-HUB -->
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="brand-btn" onclick="REMK_APP.closeModule()">
+        <span class="brand-word">RE<span class="colon">:</span>MK</span>
+        <span id="sync-dot" class="status-dot offline" title="Sync-Status"></span>
+      </button>
+      <div class="top-right">
+        <button class="top-icon-btn" id="btn-top-search" onclick="REMK_APP.openSearchSheet()" title="Überall suchen"></button>
+        <button class="avatar-btn" id="btn-avatar" onclick="REMK_APP.openAccountSheet()" title="Profil, Module & Einstellungen"></button>
+      </div>
+    </header>
+
+    <main id="hub-main"></main>
+  </div>
+
+  <!-- ULTRAMINIMALISTISCHE 3-BUTTON-LEISTE: HUB | + | SUCHE -->
+  <nav class="bottom-bar">
+    <button class="bar-btn active" id="bar-hub" onclick="REMK_APP.closeModule()"></button>
+    <button class="bar-btn plus" id="bar-plus" onclick="REMK_APP.openQuickAddSheet()" aria-label="Schnell erfassen"></button>
+    <button class="bar-btn" id="bar-search" onclick="REMK_APP.openSearchSheet()"></button>
+  </nav>
+
+  <!-- 1-TAP MODUL-OVERLAY -->
+  <div class="mod-overlay" id="mod-overlay">
+    <div class="mod-header">
+      <button class="mod-back" id="mod-back-btn" onclick="REMK_APP.closeModule()"></button>
+      <div class="mod-title" id="mod-title">Modul</div>
+      <button class="mod-action" id="mod-action-btn" onclick="REMK_APP.triggerModAction()">+ Neu</button>
+    </div>
+    <div class="mod-scroll" id="mod-scroll"></div>
+  </div>
+
+  <!-- STACK-FÄHIGES SHEET / VOLLBILD-DETAIL OVERLAY -->
+  <div class="sheet-backdrop" id="sheet-backdrop">
+    <div class="sheet-box">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div class="sheet-head-left">
+          <button class="btn sm" id="sheet-back-btn" style="display:none;padding:6px 10px;" onclick="REMK_APP.closeSheet()">← Zurück</button>
+          <h3 id="sheet-title">Details</h3>
+        </div>
+        <button class="btn sm" id="sheet-close-btn" onclick="REMK_APP.closeSheet()">Fertig</button>
+      </div>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- EINGEBETTETE VOLL-APPS (RE:MK 360° & RE:MK Study — Keep-Alive) -->
+  <div class="subapp-overlay" id="subapp-overlay">
+    <div class="subapp-bar">
+      <button class="btn primary sm" onclick="REMK_APP.closeSubApp()">← HUB</button>
+      <strong id="subapp-title" style="font-size:0.86rem;">Modul</strong>
+      <div class="subapp-actions">
+        <button class="btn sm" onclick="REMK_APP.reloadActiveSubApp()" title="Neu laden">↻</button>
+        <a id="subapp-ext" href="#" target="_blank" class="btn sm">Vollbild ↗</a>
+      </div>
+    </div>
+    <div class="subapp-frame-wrap">
+      <iframe id="subapp-frame-360" class="subapp-frame" src="about:blank" data-src="app-360/index.html" allow="camera; microphone; geolocation"></iframe>
+      <iframe id="subapp-frame-study" class="subapp-frame" src="about:blank" data-src="app-study/index.html" allow="camera; microphone"></iframe>
+    </div>
+  </div>
+
+  <script>
+  window.__remkBootErrors = [];
+  window.addEventListener("error", function (ev) {
+    try {
+      var msg = (ev && ev.message ? ev.message : "Script-Fehler") + (ev && ev.filename ? " (" + ev.filename.split("/").pop() + ":" + ev.lineno + ")" : "");
+      window.__remkBootErrors.push(msg);
+      if (!window.REMK_APP) {
+        var mainEl = document.getElementById("hub-main");
+        if (mainEl) {
+          mainEl.innerHTML = '<div style="margin:20px 16px;padding:16px;border-radius:14px;background:#1e1b2e;border:1px solid #ef4444;color:#f8fafc;font-family:sans-serif;font-size:13px;line-height:1.5;">' +
+            '<div style="font-weight:800;color:#f87171;margin-bottom:6px;">RE:MK Start-Diagnose</div>' +
+            '<div>' + window.__remkBootErrors.join('<br>') + '</div></div>';
+        }
+      }
+    } catch (e) {}
+  });
+  </script>
+  <script src="remk-data-bridge.js"></script>
+  <script src="modules/remk-bus.js"></script>
+  <script src="modules/cafm-aufgaben.js"></script>
+  <script src="modules/cafm-kalender.js"></script>
+  <script src="modules/cafm-lager-einkauf.js"></script>
+  <script src="modules/cafm-objekte-dms.js"></script>
+  <script src="modules/cafm-zaehler.js"></script>
+  <script src="modules/cafm-verleih.js"></script>
+  <script src="modules/cafm-finanzen.js"></script>
+  <script src="modules/cafm-bilder.js"></script>
+  <script src="modules/cafm-personen.js"></script>
+  <script src="modules/remk-wheel.js"></script>
+
+  <script>
+  (function () {
+    "use strict";
+
+    var app = {
+      state: null,
+      activeModule: null,
+      activeSubApp: null,
+      loadedSubApps: { "360": false, "study": false },
+      hausSub: "objekte",
+      medienSub: "bilder",
+
+      // ---- STACK-SAFE SHEET & HISTORY ENGINE (ZERO DOUBLE-BACK BUG) ----
+      _sheetOpts: {},
+      _sheetDirty: false,
+      _sheetOpen: false,
+      _sheetStack: [],
+      _suppressPopCount: 0,
+      _inPopState: false,
+
+      init: function () {
+        // v41.0 Verlustfreie Migration bestehender v40.3 Beta-Daten (file:// -> appassets)
+        try {
+          if (window.RemkAndroidBridge && typeof window.RemkAndroidBridge.consumeV40MigrationDump === "function") {
+            var migRaw = window.RemkAndroidBridge.consumeV40MigrationDump();
+            if (migRaw && migRaw.length > 2) {
+              var migObj = JSON.parse(migRaw);
+              if (migObj && typeof migObj === "object") {
+                Object.keys(migObj).forEach(function (k) {
+                  try {
+                    if (localStorage.getItem(k) === null && migObj[k] !== null && typeof migObj[k] !== "undefined") {
+                      localStorage.setItem(k, String(migObj[k]));
+                    }
+                  } catch (e) {}
+                });
+              }
+            }
+          }
+        } catch (e) {}
+        if (window.REMK_BUS) REMK_BUS.syncWaterAndSteps("boot");
+
+        this.state = REMK_BRIDGE.loadState();
+        var syncedTh = REMK_BRIDGE.syncThemeFromStorage(this.state);
+        document.body.classList.toggle("remk-light", syncedTh === "light");
+        var I = REMK_BRIDGE.ICONS;
+        document.getElementById("btn-top-search").innerHTML = I.search;
+        document.getElementById("bar-hub").innerHTML = "<span>HUB</span>";
+        document.getElementById("bar-plus").innerHTML = I.plus;
+        document.getElementById("bar-search").innerHTML = "<span>Suche</span>";
+        document.getElementById("mod-back-btn").innerHTML = I.back + "<span>HUB</span>";
+
+        REMK_BRIDGE.pullShoppingFrom360(this.state);
+        if (window.REMK_BUS) REMK_BUS.broadcastTheme(this.state.theme, "hub"); else REMK_BRIDGE.syncThemeAcrossApps(this.state.theme);
+        this.consumeNativeWidgetActions();
+        this.bindSubAppFrames();
+        this.initHistoryGuard();
+
+        if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+          if (location.hostname !== "appassets.androidplatform.net") {
+            navigator.serviceWorker.register("sw.js").catch(function () {});
+          }
+        }
+        window.addEventListener("storage", function () { app.render(); app.syncNativeWidgets(); });
+        this._lastCloudAutoPullTs = 0;
+        var triggerGentleCloudPull = function (minGapMs) {
+          if (document.hidden || app._sheetOpen || app._sheetDirty) return;
+          if (!REMK_BRIDGE.sbGetSession() || !app.state.syncConfig || !app.state.syncConfig.householdId) return;
+          var nowMs = Date.now();
+          if (nowMs - (app._lastCloudAutoPullTs || 0) < minGapMs) return;
+          app._lastCloudAutoPullTs = nowMs;
+          REMK_BRIDGE.sbPullState(app.state).then(function (r) {
+            if (r && r.ok) {
+              app.render();
+              app.syncNativeWidgets();
+            }
+          }).catch(function () {});
+        };
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden) {
+            app.consumeNativeWidgetActions();
+            app.syncNativeWidgets();
+            triggerGentleCloudPull(15000);
+          }
+        });
+        setInterval(function () { triggerGentleCloudPull(45000); }, 45000);
+        REMK_BRIDGE.loadAllMedia(function () { app.render(); });
+        this.render();
+        if (window.REMK_WHEEL) {
+          REMK_WHEEL.mountOrb();
+          if (!this._widgetNavigated && localStorage.getItem("remk_v41_beta_consent")) {
+            REMK_WHEEL.applyStartPage(this);
+          }
+        }
+        this.syncNativeWidgets();
+        this.checkBetaOnboarding();
+        if (REMK_BRIDGE.sbGetSession() && this.state.syncConfig && this.state.syncConfig.householdId) {
+          REMK_BRIDGE.sbPullState(this.state).then(function (r) {
+            if (r && r.ok && r.merged) {
+              app.render();
+              app.syncNativeWidgets();
+            }
+          });
+        }
+      },
+
+      getActiveUser: function () {
+        var id = this.state.activeUserId;
+        return this.state.members.find(function (m) { return m.id === id; }) || this.state.members[0];
+      },
+
+      isModEnabled: function (key) {
+        if (!this.state.modulesEnabled) return true;
+        return this.state.modulesEnabled[key] !== false;
+      },
+
+      _safeHistoryBack: function () {
+        this._suppressPopCount++;
+        try { history.back(); } catch (e) { this._suppressPopCount = Math.max(0, this._suppressPopCount - 1); }
+        setTimeout(function () {
+          if (app._suppressPopCount > 0) app._suppressPopCount = Math.max(0, app._suppressPopCount - 1);
+        }, 260);
+      },
+
+      initHistoryGuard: function () {
+        var self = this;
+        window.addEventListener("popstate", function () {
+          if (self._suppressPopCount > 0) {
+            self._suppressPopCount--;
+            return;
+          }
+          self._inPopState = true;
+          if (window.REMK_WHEEL && REMK_WHEEL.isRadialOpen()) {
+            REMK_WHEEL.closeRadial();
+            self._inPopState = false;
+            return;
+          }
+          if (self._sheetOpen) {
+            if (!self.closeSheet(false, true)) {
+              try { history.pushState({ remkLayer: "sheet" }, ""); } catch (e) {}
+            }
+          } else if (self.activeSubApp) {
+            self.closeSubApp(true);
+          } else if (self.activeModule) {
+            self.closeModule(true);
+          }
+          self._inPopState = false;
+        });
+
+        var bd = document.getElementById("sheet-backdrop");
+        if (bd) {
+          bd.addEventListener("click", function (e) {
+            if (e.target !== bd) return;
+            var ae = document.activeElement;
+            if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+              ae.blur();
+              return;
+            }
+            if (self._sheetOpts.lockBackdrop) {
+              self.toast("Bitte über Speichern, Abbrechen oder Fertig schließen.");
+              return;
+            }
+            self.closeSheet(false);
+          });
+        }
+      },
+
+      openModule: function (mod, sub) {
+        var wasOpen = !!this.activeModule;
+        var sameMod = this.activeModule === mod;
+        this.activeModule = mod;
+        if (mod === "haus" && sub) this.hausSub = sub;
+        if (mod === "medien" && sub) this.medienSub = sub;
+        document.getElementById("mod-overlay").classList.add("open");
+        document.getElementById("bar-hub").classList.remove("active");
+        if (!wasOpen) {
+          try { history.pushState({ remkLayer: "module" }, ""); } catch (e) {}
+        }
+        this.render();
+        if (window.REMK_WHEEL) REMK_WHEEL.syncArea("mod", mod);
+        var sc = document.getElementById("mod-scroll");
+        if (sc && !sameMod) sc.scrollTop = 0;
+      },
+
+      closeModule: function (fromPop) {
+        if (!this.activeModule) return;
+        if (this.activeModule === "lager" && window.REMK_MOD_LAGER && REMK_MOD_LAGER.releaseWakeLock) {
+          REMK_MOD_LAGER.releaseWakeLock(true);
+        }
+        if (this._sheetOpen) this.closeAllSheets(true);
+        this.activeModule = null;
+        document.getElementById("mod-overlay").classList.remove("open");
+        document.getElementById("bar-hub").classList.add("active");
+        this.render();
+        if (window.REMK_WHEEL && !this.activeSubApp) REMK_WHEEL.syncArea("hub", null);
+        if (!fromPop && !this._inPopState && history.state && history.state.remkLayer === "module") {
+          this._safeHistoryBack();
+        }
+      },
+
+      triggerModAction: function () {
+        var m = this.activeModule;
+        if (m === "aufgaben") REMK_MOD_AUFGABEN.openRundgaenge();
+        else if (m === "kalender") REMK_MOD_KALENDER.toggleFocus();
+        else if (m === "lager") REMK_MOD_LAGER.openShopEdit();
+        else if (m === "finanzen") REMK_MOD_FINANZEN.openTxForm("ausgabe");
+        else if (m === "personen") REMK_MOD_PERSONEN.openQuickNew();
+        else if (m === "haus") {
+          if (this.hausSub === "zaehler") REMK_MOD_ZAEHLER.openNewMeter();
+          else if (this.hausSub === "verleih") REMK_MOD_VERLEIH.openForm();
+          else REMK_MOD_OBJEKTE.openObjForm();
+        } else if (m === "medien") {
+          if (this.medienSub === "bilder") REMK_MOD_BILDER.openAlbumForm();
+          else this.openKiSheet();
+        }
+      },
+
+      commit: function (msg) {
+        REMK_BRIDGE.saveState(this.state);
+        if (window.REMK_BUS) REMK_BUS.broadcastShopping("hub"); else REMK_BRIDGE.pushShoppingTo360(this.state);
+        this.render();
+        this.syncNativeWidgets();
+        if (msg) this.toast(msg);
+        if (REMK_BRIDGE.isCloudConnected(this.state)) {
+          REMK_BRIDGE.scheduleCloudPush(this.state);
+        }
+      },
+
+      toast: function (msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(this._tm);
+        this._tm = setTimeout(function () { el.classList.remove("show"); }, 2100);
+      },
+
+      _renderSheetFrame: function (title, html, opts, scrollTop) {
+        var bd = document.getElementById("sheet-backdrop");
+        var box = bd.querySelector(".sheet-box");
+        var bodyEl = document.getElementById("sheet-body");
+        this._sheetOpts = opts || {};
+        this._sheetDirty = false;
+        document.getElementById("sheet-title").textContent = title || "";
+        bodyEl.innerHTML = html || "";
+        bodyEl.oninput = function () { window.REMK_APP._sheetDirty = true; };
+        bodyEl.onchange = function () { window.REMK_APP._sheetDirty = true; };
+
+        var hasParent = this._sheetStack.length > 0;
+        var backBtn = document.getElementById("sheet-back-btn");
+        var closeBtn = document.getElementById("sheet-close-btn");
+        if (backBtn) backBtn.style.display = hasParent ? "" : "none";
+        if (closeBtn) closeBtn.textContent = hasParent ? "Schließen" : "Fertig";
+
+        bd.classList.toggle("fullscreen", !!this._sheetOpts.fullScreen);
+        bd.classList.add("open");
+        if (box) box.scrollTop = 0;
+        bodyEl.scrollTop = scrollTop || 0;
+      },
+
+      openSheet: function (title, html, opts) {
+        opts = opts || {};
+        var hasInputs = /<(input|textarea|select)\b/i.test(html || "");
+        var resolvedOpts = Object.assign({
+          lockBackdrop: hasInputs,
+          confirmDirty: hasInputs,
+          fullScreen: false,
+          replace: false
+        }, opts);
+
+        var bodyEl = document.getElementById("sheet-body");
+        if (this._sheetOpen && !resolvedOpts.replace) {
+          this._sheetStack.push({
+            title: document.getElementById("sheet-title").textContent || "",
+            html: bodyEl.innerHTML || "",
+            opts: Object.assign({}, this._sheetOpts),
+            scrollTop: bodyEl.scrollTop || 0,
+            onRestore: this._sheetOpts.onRestore || null
+          });
+        }
+
+        this._renderSheetFrame(title, html, resolvedOpts, 0);
+
+        if (!this._sheetOpen) {
+          this._sheetOpen = true;
+          try { history.pushState({ remkLayer: "sheet" }, ""); } catch (e) {}
+        }
+      },
+
+      closeSheet: function (force, fromPop) {
+        if (!this._sheetOpen) {
+          document.getElementById("sheet-backdrop").classList.remove("open", "fullscreen");
+          return true;
+        }
+        if (!force && this._sheetOpts.confirmDirty && this._sheetDirty) {
+          this.openConfirmSheet("Änderungen verwerfen?", "Ungespeicherte Änderungen gehen verloren. Wirklich schließen?", function () {
+            app._sheetDirty = false;
+            app.closeSheet(true, fromPop);
+          }, { danger: true, confirmText: "Verwerfen" });
+          return false;
+        }
+        // STACK POP: Genau 1 Ebene zurück statt komplett raus!
+        if (this._sheetStack.length > 0) {
+          var prev = this._sheetStack.pop();
+          if (typeof prev.onRestore === "function") {
+            this._sheetDirty = false;
+            prev.onRestore();
+          } else {
+            this._renderSheetFrame(prev.title, prev.html, prev.opts, prev.scrollTop);
+          }
+          if (fromPop) {
+            try { history.pushState({ remkLayer: "sheet" }, ""); } catch (e) {}
+          }
+          return true;
+        }
+
+        document.getElementById("sheet-backdrop").classList.remove("open", "fullscreen");
+        this._sheetOpen = false;
+        this._sheetDirty = false;
+        this._sheetOpts = {};
+        if (!fromPop && !this._inPopState && history.state && history.state.remkLayer === "sheet") {
+          this._safeHistoryBack();
+        }
+        return true;
+      },
+
+      closeAllSheets: function (force) {
+        this._sheetStack = [];
+        return this.closeSheet(force !== false);
+      },
+
+      openConfirmSheet: function (title, message, onConfirm, opts) {
+        opts = opts || {};
+        this._confirmCb = typeof onConfirm === "function" ? onConfirm : null;
+        var btnCls = opts.danger ? "btn danger" : "btn primary";
+        var btnTxt = REMK_BRIDGE.esc(opts.confirmText || "Bestätigen");
+        var cancelTxt = REMK_BRIDGE.esc(opts.cancelText || "Abbrechen");
+        var body =
+          '<div class="calm-card" style="padding:14px;">' +
+            '<div style="font-size:0.9rem;line-height:1.45;color:var(--txt);">' + REMK_BRIDGE.esc(message || "") + '</div>' +
+          '</div>' +
+          '<div class="action-bar">' +
+            '<button type="button" class="btn" onclick="REMK_APP.closeSheet(true)">' + cancelTxt + '</button>' +
+            '<button type="button" class="' + btnCls + '" onclick="REMK_APP._runConfirmSheet()">' + btnTxt + '</button>' +
+          '</div>';
+        this.openSheet(title || "Bestätigen", body, { lockBackdrop: true, confirmDirty: false, fullScreen: false });
+      },
+
+      _runConfirmSheet: function () {
+        var cb = this._confirmCb;
+        this._confirmCb = null;
+        this.closeSheet(true);
+        if (typeof cb === "function") cb();
+      },
+
+      openPromptSheet: function (title, label, defaultVal, placeholder, onSubmit, opts) {
+        opts = opts || {};
+        this._promptCb = typeof onSubmit === "function" ? onSubmit : null;
+        var esc = REMK_BRIDGE.esc;
+        var body =
+          '<div class="field">' +
+            '<label>' + esc(label || "Eingabe") + '</label>' +
+            '<input class="input" id="remk_prompt_input" value="' + esc(defaultVal || "") + '" placeholder="' + esc(placeholder || "") + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();REMK_APP._runPromptSheet();}">' +
+          '</div>' +
+          '<div class="action-bar">' +
+            '<button type="button" class="btn" onclick="REMK_APP.closeSheet(true)">Abbrechen</button>' +
+            '<button type="button" class="btn primary" onclick="REMK_APP._runPromptSheet()">' + esc(opts.confirmText || "Speichern") + '</button>' +
+          '</div>';
+        this.openSheet(title || "Eingabe", body, { lockBackdrop: true, confirmDirty: false, fullScreen: false });
+        setTimeout(function () {
+          var el = document.getElementById("remk_prompt_input");
+          if (el) { el.focus(); el.select(); }
+        }, 60);
+      },
+
+      _runPromptSheet: function () {
+        var el = document.getElementById("remk_prompt_input");
+        var val = el ? String(el.value || "").trim() : "";
+        var cb = this._promptCb;
+        this._promptCb = null;
+        this.closeSheet(true);
+        if (val && typeof cb === "function") cb(val);
+      },
+
+      bindSubAppFrames: function () {
+        ["360", "study"].forEach(function (k) {
+          var f = document.getElementById("subapp-frame-" + k);
+          if (!f) return;
+          f.addEventListener("load", function () {
+            try {
+              var cw = f.contentWindow;
+              if (!cw) return;
+              if (window.RemkAndroidBridge && !cw.RemkAndroidBridge) cw.RemkAndroidBridge = window.RemkAndroidBridge;
+              if (window.OtlAndroidBridge && !cw.OtlAndroidBridge) cw.OtlAndroidBridge = window.OtlAndroidBridge;
+              if (window.REMK_BUS && cw.location && cw.location.href && cw.location.href !== "about:blank") {
+                REMK_BUS.onFrameReady(k);
+              }
+            } catch (e) {}
+          });
+        });
+      },
+
+      getSubAppWindow: function (key) {
+        var k = key || this.activeSubApp || "study";
+        var f = document.getElementById("subapp-frame-" + k);
+        try { return (f && f.contentWindow) ? f.contentWindow : null; } catch (e) { return null; }
+      },
+
+      launchSubApp: function (key) {
+        if (window.REMK_MOD_LAGER && REMK_MOD_LAGER.releaseWakeLock) REMK_MOD_LAGER.releaseWakeLock(true);
+        var cfg = this.state.syncConfig || {};
+        var is360 = key === "360";
+        var title = is360 ? "RE:MK 360°" : "RE:MK Study";
+        var localUrl = is360 ? "app-360/index.html" : "app-study/index.html";
+        var liveUrl = is360 ? (cfg.remk360LiveUrl || "https://remk.eu") : (cfg.remkStudyLiveUrl || "");
+        if (window.location.protocol === "content:") {
+          var body =
+            '<div style="font-size:0.86rem;color:var(--text-2);line-height:1.55;margin-bottom:14px;">' +
+              'Im lokalen Android-Einzeldatei-Test (<code>content://</code>) blockiert Android den Nachbarordner <code>' + localUrl + '</code>. Auf Cloudflare Pages oder in deiner <strong>v3.7 Kombi-APK</strong> öffnet sich <strong>' + title + '</strong> direkt hier drin ohne Ladezeit.' +
+            '</div>' +
+            '<div class="action-bar">' +
+              '<button class="btn" onclick="REMK_APP.closeSheet()">Schließen</button>' +
+              (liveUrl ? '<a href="' + REMK_BRIDGE.esc(liveUrl) + '" target="_blank" class="btn primary">Live öffnen ↗</a>' : '') +
+            '</div>';
+          this.openSheet(title, body);
+          return;
+        }
+        this.activeSubApp = key;
+        document.getElementById("subapp-title").textContent = title;
+        document.getElementById("subapp-ext").href = (window.location.hostname === "appassets.androidplatform.net") ? (liveUrl || localUrl) : localUrl;
+        var f360 = document.getElementById("subapp-frame-360");
+        var fStudy = document.getElementById("subapp-frame-study");
+        f360.classList.toggle("active", is360);
+        fStudy.classList.toggle("active", !is360);
+        var targetFrame = is360 ? f360 : fStudy;
+        if (!this.loadedSubApps[key]) {
+          targetFrame.src = localUrl;
+          this.loadedSubApps[key] = true;
+        }
+        var _so = document.getElementById("subapp-overlay"); _so.classList.toggle("orb-fullscreen", this.state.orbEnabled !== false); _so.classList.add("open");
+        if (window.REMK_WHEEL) REMK_WHEEL.syncArea(is360 ? "360" : "study", is360 ? "360" : "remkStudy");
+        try { history.pushState({ remkLayer: "subapp" }, ""); } catch (e) {}
+      },
+
+      reloadActiveSubApp: function () {
+        if (!this.activeSubApp) return;
+        var f = document.getElementById("subapp-frame-" + this.activeSubApp);
+        if (f) {
+          if (window.REMK_BUS) REMK_BUS.resetFrameReady(this.activeSubApp);
+          f.src = f.getAttribute("data-src");
+          this.toast("App wird neu geladen...");
+        }
+      },
+
+      closeSubApp: function (fromPop) {
+        if (!this.activeSubApp) return;
+        document.getElementById("subapp-overlay").classList.remove("open");
+        this.activeSubApp = null;
+        if (!fromPop && !this._inPopState && history.state && history.state.remkLayer === "subapp") {
+          this._safeHistoryBack();
+        }
+        if (window.REMK_BUS) REMK_BUS.syncWaterAndSteps("360");
+        var added = REMK_BRIDGE.pullShoppingFrom360(this.state);
+        if (added > 0) REMK_BRIDGE.saveState(this.state);
+        var th = REMK_BRIDGE.syncThemeFromStorage(this.state);
+        document.body.classList.toggle("remk-light", th === "light");
+        this.render();
+        if (window.REMK_WHEEL) REMK_WHEEL.syncArea(this.activeModule ? "mod" : "hub", this.activeModule || null);
+        this.syncNativeWidgets();
+      },
+
+      handleNativeBack: function () {
+        if (window.REMK_WHEEL && REMK_WHEEL.isRadialOpen()) {
+          REMK_WHEEL.closeRadial();
+          return true;
+        }
+        if (this._sheetOpen) {
+          this.closeSheet(false);
+          return true;
+        }
+        if (this.activeSubApp) {
+          var cw = this.getSubAppWindow(this.activeSubApp);
+          if (cw) {
+            try {
+              if (this.activeSubApp === "360") {
+                if (cw.REMK_V390 && typeof cw.REMK_V390.handleBackPress === "function" && cw.REMK_V390.handleBackPress()) return true;
+                if (typeof cw.navigateBackOneLevelV231 === "function" && cw.navigateBackOneLevelV231()) return true;
+              } else if (this.activeSubApp === "study") {
+                if (typeof cw.handleAndroidBackButton === "function" && cw.handleAndroidBackButton()) return true;
+              }
+            } catch (e) {}
+          }
+          // If 360° is configured as default start page and already at root, allow double-back exit
+          var u = this.getActiveUser();
+          var startPg = (this.state && this.state.startPages && this.state.startPages[u.id]) || "360";
+          if (this.activeSubApp === "360" && startPg === "360" && !this.activeModule) {
+            return false;
+          }
+          this.closeSubApp(false);
+          return true;
+        }
+        if (this.activeModule) {
+          this.closeModule(false);
+          return true;
+        }
+        return false;
+      },
+
+      // ---- UNIFIED ANDROID WIDGET SYNC (4 OBSIDIAN WIDGETS) ----
+      syncNativeWidgets: function () {
+        try {
+          var bridge = window.RemkAndroidBridge;
+          if (!bridge || typeof bridge.syncUnifiedWidgetsJson !== "function") return;
+          var s = this.state, u = this.getActiveUser(), B = REMK_BRIDGE;
+          var today = B.todayIso(0);
+          var visTasks = REMK_MOD_AUFGABEN.getVisibleTasks(this);
+          var pins = visTasks.filter(function (t) { return t.type === "pin" && t.status !== "done"; });
+          var normalTasks = visTasks.filter(function (t) { return t.type !== "pin"; });
+          var todayEvs = (s.kalender || []).filter(function (e) { return e.date === today && B.canUserSee(u, e.visibility, e.personIds); });
+          var eco = B.readLiveEcosystemSnapshot(s.ecosystem);
+
+          var payload = {
+            role: u.role,
+            userId: u.id,
+            userName: u.name,
+            widgetLockOwnOnly: !!u.widgetLockOwnOnly || u.role === "child",
+            theme: s.theme || "dark",
+            heute: {
+              pinText: pins.length ? pins[0].title : (todayEvs.length ? ("Termin: " + (todayEvs[0].time || "Heute") + " " + todayEvs[0].title) : "Alles im grünen Bereich"),
+              doneCount: normalTasks.filter(function (t) { return t.status === "done"; }).length,
+              totalCount: normalTasks.length,
+              items: todayEvs.slice(0, 1).map(function (e) {
+                return { id: e.id, kind: "event", title: (e.time ? e.time + " " : "") + e.title, sub: "Termin · " + (e.category || "Familie"), status: "event", badge: e.time || "Heute" };
+              }).concat(normalTasks.slice(0, 6).map(function (t) {
+                var aName = (t.assignees || []).map(function (aid) {
+                  var m = s.members.find(function (x) { return x.id === aid; });
+                  return m ? m.name.split(" ")[0] : "";
+                }).filter(Boolean).join(", ");
+                return {
+                  id: t.id, kind: "task", title: t.title,
+                  sub: (aName || "Alle") + (t.recurrence && t.recurrence !== "once" ? " · " + B.labelOf("rec", t.recurrence) : ""),
+                  status: t.status, assignees: t.assignees || [],
+                  badge: t.status === "pending_review" ? "Prüfen" : (t.dueAt === today ? "Heute" : (t.dueAt || ""))
+                };
+              }))
+            },
+            einkauf: (s.einkauf || []).slice(0, 30).map(function (it) {
+              return { id: it.id, name: it.name, amount: it.amount || "", dept: it.dept || "Allgemein", origin: it.origin || "hub", checked: !!it.checked };
+            }),
+            vital: {
+              workoutTitle: eco.remk360WorkoutToday || "RE:MK 360° bereit",
+              mealTitle: eco.remk360TodayMeal || "Ernährungsplan bereit",
+              waterMl: parseInt(localStorage.getItem("remk_water_today_ml") || String(Math.round((parseFloat(localStorage.getItem("remk_drank_liters_today") || "0") || 0) * 1000)), 10) || 0,
+              waterGoalMl: 3000,
+              steps: parseInt(localStorage.getItem("remk_daily_steps_count") || localStorage.getItem("remk_steps_today") || "0", 10) || 0,
+              stepsGoal: 10000,
+              level: eco.remk360Level || "Lv. 1",
+              workoutActive: localStorage.getItem("remk_workout_live_active") === "1"
+            },
+            study: {
+              course: eco.studyChildSubject || "RE:MK Study",
+              due: parseInt(localStorage.getItem("remk_study_due_count") || "0", 10) || 0,
+              progressPct: 84
+            }
+          };
+          bridge.syncUnifiedWidgetsJson(JSON.stringify(payload));
+          if (typeof bridge.setActiveUserRole === "function") bridge.setActiveUserRole(u.role);
+        } catch (e) {}
+      },
+
+      consumeNativeWidgetActions: function () {
+        try {
+          var bridge = window.RemkAndroidBridge;
+          if (!bridge || typeof bridge.consumeWidgetPendingActions !== "function") return;
+          var raw = bridge.consumeWidgetPendingActions();
+          if (!raw || raw === "[]") return;
+          var actions = JSON.parse(raw);
+          if (!Array.isArray(actions) || !actions.length) return;
+          var changed = false;
+          actions.forEach(function (act) {
+            if (!act || !act.cmd) return;
+            if (act.cmd === "toggle_task" && act.id) {
+              var t = (app.state.aufgaben || []).find(function (x) { return x.id === act.id; });
+              if (t) {
+                var u = app.getActiveUser();
+                if (t.status === "pending_review" && (u.role === "admin" || u.role === "parent")) t.status = "done";
+                else if (u.role === "child" && t.requiresReview && t.status === "open") t.status = "pending_review";
+                else t.status = t.status === "done" ? "open" : "done";
+                changed = true;
+              }
+            } else if (act.cmd === "add_note" && act.text) {
+              app.state.aufgaben.unshift({
+                id: REMK_BRIDGE.uid("A"), type: act.isPin ? "pin" : "task",
+                title: act.text, checklist: [], assignees: [app.getActiveUser().id],
+                teamRule: "one_enough", priority: "normal", status: "open",
+                createdAt: REMK_BRIDGE.nowIso(), createdBy: app.getActiveUser().id,
+                dueAt: REMK_BRIDGE.todayIso(0), completedAt: "", completedBy: "",
+                recurrence: "once", requiresReview: false, assetId: "",
+                visibility: act.visibility || "family", costEur: 0, photoId: ""
+              });
+              changed = true;
+            } else if (act.cmd === "toggle_shop" && act.id) {
+              var sIt = (app.state.einkauf || []).find(function (x) { return x.id === act.id; });
+              if (sIt) { sIt.checked = !sIt.checked; changed = true; }
+            } else if (act.cmd === "add_shop" && act.text) {
+              app.state.einkauf.unshift({
+                id: REMK_BRIDGE.uid("sh"), name: act.text, amount: act.amount || "1×",
+                dept: "Allgemein", checked: false, origin: "widget", targetLocation: "Vorrat"
+              });
+              changed = true;
+            } else if (act.cmd === "add_water" && act.ml) {
+              var cur = parseInt(localStorage.getItem("remk_water_today_ml") || "0", 10) || 0;
+              localStorage.setItem("remk_water_today_ml", String(cur + (parseInt(act.ml, 10) || 250)));
+              if (window.REMK_BUS) REMK_BUS.syncWaterAndSteps("hub");
+              changed = true;
+            }
+          });
+          if (changed) {
+            REMK_BRIDGE.saveState(this.state);
+            REMK_BRIDGE.pushShoppingTo360(this.state);
+            this.render();
+          }
+        } catch (e) {}
+      },
+
+      renderHeader: function () {
+        var u = this.getActiveUser();
+        var init = (u.name || "R").slice(0, 1).toUpperCase();
+        document.getElementById("btn-avatar").innerHTML =
+          '<span class="avatar-dot" style="background:' + u.color + ';">' + init + '</span>' +
+          '<span>' + REMK_BRIDGE.esc(u.name.split(" ")[0]) + '</span>';
+        document.getElementById("sync-dot").classList.toggle("offline", !REMK_BRIDGE.isCloudConnected(this.state));
+      },
+
+      // ---- 1-SCREEN OBSIDIAN HUB ----
+      renderHub: function () {
+        var s = this.state, u = this.getActiveUser(), B = REMK_BRIDGE, I = B.ICONS, esc = B.esc;
+        var isParent = u.role === "admin" || u.role === "parent";
+        var isChild = u.role === "child";
+        var isGrand = u.role === "grandparent";
+        var today = B.todayIso(0);
+
+        var visTasks = REMK_MOD_AUFGABEN.getVisibleTasks(this);
+        var openTasks = visTasks.filter(function (t) { return t.status !== "done"; });
+        var reviewTasks = openTasks.filter(function (t) { return t.status === "pending_review"; });
+        var todayEvs = (s.kalender || []).filter(function (e) { return e.date === today && B.canUserSee(u, e.visibility, e.personIds); }).sort(function (a, b) { return (a.time || "").localeCompare(b.time || ""); });
+        var fin = REMK_MOD_FINANZEN.calcFinance(s);
+        var openShop = (s.einkauf || []).filter(function (x) { return !x.checked; }).length;
+        var activeLoans = (s.verleih || []).filter(function (v) { return !v.returned; }).length;
+
+        // 1. RUHIGE FOKUS-ZEILE OBEN
+        var focusTitle = "Alles im grünen Bereich";
+        var focusSub = "Heute keine offenen Fixpunkte";
+        var focusAct = "REMK_APP.openModule('aufgaben')";
+        if (todayEvs.length > 0) {
+          focusTitle = (todayEvs[0].time || "Heute") + " · " + todayEvs[0].title;
+          focusSub = todayEvs.length > 1 ? ("+ " + (todayEvs.length - 1) + " weiterer Termin heute") : "Nächster Termin heute";
+          focusAct = "REMK_MOD_KALENDER.openDetail('" + todayEvs[0].id + "')";
+        } else if (isParent && reviewTasks.length > 0) {
+          focusTitle = reviewTasks.length + " Aufgabe zur Prüfung";
+          focusSub = reviewTasks[0].title;
+          focusAct = "REMK_MOD_AUFGABEN.openDetail('" + reviewTasks[0].id + "')";
+        } else if (openTasks.length > 0) {
+          focusTitle = openTasks[0].title;
+          focusSub = openTasks.length + " offene Aufgaben";
+          focusAct = "REMK_MOD_AUFGABEN.openDetail('" + openTasks[0].id + "')";
+        }
+
+        var focusHtml =
+          '<div class="focus-bar" onclick="' + focusAct + '">' +
+            '<div class="focus-left">' +
+              '<span class="focus-pulse"></span>' +
+              '<div style="min-width:0;"><div class="focus-text">' + esc(focusTitle) + '</div><div class="focus-sub">' + esc(focusSub) + '</div></div>' +
+            '</div>' +
+            I.chev +
+          '</div>';
+
+        // 2. 2x3 OBSIDIAN TOUCH-KACHELN
+        var tiles = [];
+        var taskSub = isChild
+          ? (openTasks.filter(function (t) { return t.type !== "pin"; }).length + " heute offen")
+          : (openTasks.length + " offen" + (reviewTasks.length ? " · " + reviewTasks.length + " prüfen" : ""));
+        tiles.push({ title: isGrand ? "Für uns" : "Aufgaben", metric: taskSub, mCls: reviewTasks.length && isParent ? "orange" : "", ico: I.check, act: "REMK_APP.openModule('aufgaben')" });
+        tiles.push({ title: "Kalender", metric: todayEvs.length ? ("Heute " + todayEvs.length) : "Heute frei", mCls: "", ico: I.cal, act: "REMK_APP.openModule('kalender')" });
+
+        if (!isGrand) {
+          tiles.push({ title: "Einkauf & Vorrat", metric: openShop + " Artikel", mCls: "", ico: I.cart, act: "REMK_APP.openModule('lager')" });
+        }
+
+        var hasHaus = isParent && (this.isModEnabled("objekte") || this.isModEnabled("zaehler") || this.isModEnabled("verleih"));
+        if (hasHaus) {
+          var hMet = this.isModEnabled("objekte") ? (s.objekte.length + " Anlagen") : (this.isModEnabled("zaehler") ? (s.zaehler.length + " Zähler") : (activeLoans + " verliehen"));
+          tiles.push({ title: "Objekte & Haus", metric: hMet, mCls: "", ico: I.haus, act: "REMK_APP.openModule('haus')" });
+        }
+
+        if (isParent && this.isModEnabled("finanzen")) {
+          tiles.push({ title: "Finanzen", metric: fin.free.toLocaleString("de-DE") + " € frei", mCls: fin.free >= 0 ? "emerald" : "orange", ico: I.euro, act: "REMK_APP.openModule('finanzen')" });
+        }
+
+        if (this.isModEnabled("personen")) {
+          var pCnt = Object.keys(s.personenAkten || {}).length;
+          tiles.push({ title: "Personen-Akte", metric: pCnt ? (pCnt + " Akten") : "Schule & Sport", mCls: "emerald", ico: I.person, act: "REMK_APP.openModule('personen')" });
+        }
+
+        var hasBilder = this.isModEnabled("bilder");
+        var medMet = hasBilder ? ((s.bilder.alben || []).length + " Alben") : "Notfallkarte";
+        tiles.push({ title: "Familien-Bilder", metric: medMet, mCls: "", ico: I.photo, act: "REMK_APP.openModule('medien','bilder')" });
+
+        var gridHtml = '<div class="touch-grid">' + tiles.map(function (t) {
+          return '<button class="touch-tile" onclick="' + t.act + '">' +
+            '<div class="tile-head"><span class="tile-ico">' + t.ico + '</span></div>' +
+            '<div><div class="tile-title">' + esc(t.title) + '</div><div class="tile-metric ' + t.mCls + '">' + esc(t.metric) + '</div></div>' +
+          '</button>';
+        }).join("") + '</div>';
+
+        // 3. BREITE SCHNELLSTART-LEISTE UNTER DEN KACHELN (RE:MK 360° | RE:MK Study | Mehr)
+        var launchBar = "";
+        if (!isGrand) {
+          var parts = [];
+          if (isParent && this.isModEnabled("remk360")) {
+            parts.push('<button class="ql-btn" onclick="REMK_APP.launchSubApp(\'360\')">RE:MK 360°</button>');
+          }
+          if (this.isModEnabled("remkStudy")) {
+            parts.push('<button class="ql-btn" onclick="REMK_APP.launchSubApp(\'study\')">RE:MK Study</button>');
+          }
+          parts.push('<button class="ql-btn" onclick="REMK_APP.openLauncherMoreSheet()">Mehr</button>');
+          var cols = parts.length === 3 ? "1fr auto 1fr auto 0.72fr" : (parts.length === 2 ? "1fr auto 0.8fr" : "1fr");
+          launchBar = '<div class="quick-launch-bar" style="grid-template-columns:' + cols + ';">' + parts.join('<span class="ql-div"></span>') + '</div>';
+        }
+
+        if (window.REMK_WHEEL && s.hubViewMode !== "grid") {
+          return focusHtml + REMK_WHEEL.renderWheel(this);
+        }
+        var gridSwitch = '<div class="rw-util-row" style="margin-top:10px;"><button type="button" class="rw-mini-btn" onclick="REMK_APP.toggleHubViewMode()">RE:MK-Rad öffnen</button><button type="button" class="rw-mini-btn" onclick="REMK_APP.openStartPageSheet()">Start-Seite</button></div>';
+        return focusHtml + gridHtml + launchBar + gridSwitch;
+      },
+
+      openLauncherMoreSheet: function () {
+        var u = this.getActiveUser(), I = REMK_BRIDGE.ICONS, esc = REMK_BRIDGE.esc;
+        var isParent = u.role === "admin" || u.role === "parent";
+        var eco = REMK_BRIDGE.readLiveEcosystemSnapshot(this.state.ecosystem);
+        var rows =
+          (isParent && this.isModEnabled("remk360") ? '<div class="calm-row" onclick="REMK_APP.closeSheet(true);REMK_APP.launchSubApp(\'360\')"><span class="row-ico">' + I.dumbbell + '</span><div class="row-body"><div class="row-title">RE:MK 360° Fitness & Ernährung</div><div class="row-sub">' + esc(eco.remk360WorkoutToday) + '</div></div>' + I.chev + '</div>' : '') +
+          (this.isModEnabled("remkStudy") ? '<div class="calm-row" onclick="REMK_APP.closeSheet(true);REMK_APP.launchSubApp(\'study\')"><span class="row-ico">' + I.book + '</span><div class="row-body"><div class="row-title">RE:MK Study Lernraum</div><div class="row-sub">' + esc(eco.studyChildSubject) + '</div></div>' + I.chev + '</div>' : '') +
+          (isParent ? '<div class="calm-row" onclick="REMK_APP.openKiSheet()"><span class="row-ico">' + I.spark + '</span><div class="row-body"><div class="row-title">KI-Scan & Import</div><div class="row-sub">Bon, Brief, Zähler oder Klassenarbeit einlesen</div></div>' + I.chev + '</div>' : '') +
+          '<div class="calm-row" onclick="REMK_APP.openNotfallSheet()"><span class="row-ico">' + I.alert + '</span><div class="row-body"><div class="row-title">Offline-Notfallkarte</div><div class="row-sub">Allergien, Ärzte, Versicherungen · 100 % Offline</div></div>' + I.chev + '</div>';
+        this.openSheet("RE:MK Apps & Werkzeuge", '<div class="calm-card">' + rows + '</div>', { lockBackdrop: false, confirmDirty: false });
+      },
+
+      openNotfallSheet: function () {
+        var esc = REMK_BRIDGE.esc;
+        var nf = (this.state.notfallKarte || []).map(function (n) {
+          return '<div class="calm-row"><div class="row-body"><div class="row-title">' + esc(n.value) + '</div><div class="row-sub">' + esc(n.label) + '</div></div></div>';
+        }).join("");
+        this.openSheet("Offline-Notfallkarte", '<div class="calm-card">' + (nf || '<div class="empty-state">Noch keine Einträge.</div>') + '</div>', { lockBackdrop: false, confirmDirty: false });
+      },
+
+      // MODUL-ANSICHT RENDERN (MIT SCROLL-ERHALT!)
+      renderActiveModule: function () {
+        var m = this.activeModule;
+        if (!m) return;
+        var titleEl = document.getElementById("mod-title");
+        var actBtn = document.getElementById("mod-action-btn");
+        var box = document.getElementById("mod-scroll");
+        var prevScroll = box ? box.scrollTop : 0;
+        var u = this.getActiveUser(), B = REMK_BRIDGE, esc = B.esc;
+        var isParent = u.role === "admin" || u.role === "parent";
+
+        actBtn.classList.remove("orange");
+        if (m === "aufgaben") {
+          titleEl.textContent = "Aufgaben";
+          var showSop = isParent && this.isModEnabled("rundgaenge");
+          actBtn.textContent = "Rundgänge";
+          actBtn.style.display = showSop ? "" : "none";
+          box.innerHTML = REMK_MOD_AUFGABEN.render(this);
+        } else if (m === "kalender") {
+          titleEl.textContent = "Kalender";
+          actBtn.textContent = "Fokus";
+          actBtn.style.display = "";
+          if (REMK_MOD_KALENDER.isFocus && REMK_MOD_KALENDER.isFocus()) actBtn.classList.add("orange");
+          box.innerHTML = REMK_MOD_KALENDER.render(this);
+        } else if (m === "lager") {
+          titleEl.textContent = "Einkauf & Vorrat";
+          actBtn.textContent = "+ Artikel";
+          actBtn.style.display = "";
+          box.innerHTML = REMK_MOD_LAGER.render(this);
+        } else if (m === "personen") {
+          titleEl.textContent = "Personen-Akte";
+          actBtn.textContent = "+ Eintrag";
+          actBtn.style.display = "";
+          box.innerHTML = REMK_MOD_PERSONEN.render(this);
+        } else if (m === "finanzen") {
+          titleEl.textContent = "Finanzen";
+          actBtn.textContent = "+ Neu";
+          actBtn.style.display = "";
+          box.innerHTML = REMK_MOD_FINANZEN.render(this);
+        } else if (m === "haus") {
+          var subTabs = [];
+          if (this.isModEnabled("objekte")) subTabs.push({ id: "objekte", lbl: "Objekte" });
+          if (this.isModEnabled("zaehler")) subTabs.push({ id: "zaehler", lbl: "Zähler" });
+          if (this.isModEnabled("verleih")) subTabs.push({ id: "verleih", lbl: "Verleih" });
+          if (subTabs.length && !subTabs.find(function (x) { return x.id === app.hausSub; })) this.hausSub = subTabs[0].id;
+
+          titleEl.textContent = this.hausSub === "zaehler" ? "Zähler & Energie" : (this.hausSub === "verleih" ? "Schlüssel & Verleih" : "Objekte & Haus");
+          actBtn.style.display = "";
+          actBtn.textContent = this.hausSub === "zaehler" ? "+ Zähler" : (this.hausSub === "verleih" ? "+ Eintrag" : "+ Objekt");
+          var seg = subTabs.length > 1
+            ? '<div class="seg-bar">' + subTabs.map(function (st) {
+                return '<button class="seg-btn ' + (app.hausSub === st.id ? "active" : "") + '" onclick="REMK_APP.openModule(\'haus\',\'' + st.id + '\')">' + st.lbl + '</button>';
+              }).join("") + '</div>'
+            : '';
+          var inner = this.hausSub === "zaehler" ? REMK_MOD_ZAEHLER.render(this)
+            : (this.hausSub === "verleih" ? REMK_MOD_VERLEIH.render(this) : REMK_MOD_OBJEKTE.render(this));
+          box.innerHTML = seg + inner;
+        } else if (m === "medien") {
+          titleEl.textContent = "Familien-Bilder";
+          actBtn.style.display = this.isModEnabled("bilder") ? "" : "none";
+          actBtn.textContent = "+ Album";
+          box.innerHTML = REMK_MOD_BILDER.render(this);
+        }
+        if (box) box.scrollTop = prevScroll;
+      },
+
+      openQuickAddSheet: function () {
+        var u = this.getActiveUser(), I = REMK_BRIDGE.ICONS;
+        var isParent = u.role === "admin" || u.role === "parent";
+        var isGrand = u.role === "grandparent";
+        var opts = [
+          { lbl: "Aufgabe", ico: I.check, act: "REMK_MOD_AUFGABEN.openForm()", show: true },
+          { lbl: "Termin", ico: I.cal, act: "REMK_MOD_KALENDER.openForm()", show: true },
+          { lbl: "Störung + Foto", ico: I.alert, act: "REMK_MOD_AUFGABEN.openForm(null,'issue')", show: !isGrand },
+          { lbl: "Foto / Bild", ico: I.photo, act: "REMK_MOD_BILDER.openUploadForm()", show: this.isModEnabled("bilder") },
+          { lbl: "Einkauf", ico: I.cart, act: "REMK_MOD_LAGER.openShopEdit()", show: !isGrand },
+          { lbl: "Buchung (€)", ico: I.euro, act: "REMK_MOD_FINANZEN.openTxForm('ausgabe')", show: isParent && this.isModEnabled("finanzen") },
+          { lbl: "Objekt (3 Sek.)", ico: I.haus, act: "REMK_MOD_OBJEKTE.openObjForm()", show: isParent && this.isModEnabled("objekte") },
+          { lbl: "Verleih / Schlüssel", ico: I.key, act: "REMK_MOD_VERLEIH.openForm()", show: isParent && this.isModEnabled("verleih") },
+          { lbl: "Zählerstand", ico: I.bolt, act: "REMK_APP.closeAllSheets(true);REMK_APP.openModule('haus','zaehler');", show: isParent && this.isModEnabled("zaehler") },
+          { lbl: "KI-Scan", ico: I.spark, act: "REMK_APP.openKiSheet()", show: isParent }
+        ].filter(function (o) { return o.show; });
+
+        this.openSheet("Schnell erfassen", '<div class="quick-grid">' + opts.map(function (o) {
+          return '<button class="quick-opt" onclick="' + o.act + '">' + o.ico + '<span>' + o.lbl + '</span></button>';
+        }).join("") + '</div>', { lockBackdrop: false, confirmDirty: false });
+      },
+
+      openSearchSheet: function () {
+        var body =
+          '<input type="search" class="input" id="f_g_search" placeholder="Aufgabe, Termin, Objekt, Ersatzteil, Vorrat, Schlüssel..." oninput="REMK_APP.runSearch(this.value)">' +
+          '<div id="g_search_res" style="margin-top:12px;"></div>';
+        this.openSheet("Überall suchen", body, { lockBackdrop: false, confirmDirty: false });
+        setTimeout(function () { var el = document.getElementById("f_g_search"); if (el) el.focus(); }, 60);
+      },
+
+      runSearch: function (q) {
+        var box = document.getElementById("g_search_res");
+        q = (q || "").trim().toLowerCase();
+        if (q.length < 2) { box.innerHTML = ""; return; }
+        var u = this.getActiveUser(), hits = [], esc = REMK_BRIDGE.esc;
+        this.state.aufgaben.forEach(function (t) { if (REMK_BRIDGE.canUserSee(u, t.visibility, t.assignees) && t.title.toLowerCase().indexOf(q) >= 0) hits.push({ t: t.title, b: "Aufgabe", fn: "REMK_MOD_AUFGABEN.openDetail('" + t.id + "')" }); });
+        this.state.kalender.forEach(function (e) { if (REMK_BRIDGE.canUserSee(u, e.visibility, e.personIds) && e.title.toLowerCase().indexOf(q) >= 0) hits.push({ t: e.title, b: "Termin", fn: "REMK_MOD_KALENDER.openDetail('" + e.id + "')" }); });
+        this.state.objekte.forEach(function (o) {
+          if (!REMK_BRIDGE.canUserSee(u, o.visibility)) return;
+          if ((o.name + " " + (o.location || "") + " " + (o.manufacturer || "")).toLowerCase().indexOf(q) >= 0) hits.push({ t: o.name, b: "Objekt", fn: "REMK_MOD_OBJEKTE.openDetail('" + o.id + "')" });
+          (o.consumables || []).forEach(function (c, idx) {
+            if ((c.name + " " + (c.spec || "")).toLowerCase().indexOf(q) >= 0) hits.push({ t: c.name + " (" + o.name + ")", b: "Ersatzteil", fn: "REMK_MOD_OBJEKTE.openPartDetail('" + o.id + "'," + idx + ")" });
+          });
+        });
+        (this.state.verleih || []).forEach(function (v) { if ((v.item + " " + v.person).toLowerCase().indexOf(q) >= 0) hits.push({ t: v.item + " (" + v.person + ")", b: v.kind, fn: "REMK_MOD_VERLEIH.openForm('" + v.id + "')" }); });
+        this.state.lager.forEach(function (l) { if (l.name.toLowerCase().indexOf(q) >= 0) hits.push({ t: l.name, b: "Vorrat", fn: "REMK_MOD_LAGER.openStockEdit('" + l.id + "')" }); });
+        (this.state.bilder.fotos || []).forEach(function (p) { if (REMK_BRIDGE.canUserSee(u, p.visibility) && p.title.toLowerCase().indexOf(q) >= 0) hits.push({ t: p.title, b: "Foto", fn: "REMK_MOD_BILDER.openLightbox('" + p.id + "')" }); });
+
+        box.innerHTML = hits.length
+          ? '<div class="calm-card">' + hits.map(function (h) {
+              return '<div class="calm-row" onclick="' + h.fn + '"><div class="row-body"><div class="row-title">' + esc(h.t) + '</div></div><span class="tag orange">' + esc(h.b) + '</span></div>';
+            }).join("") + '</div>'
+          : '<div class="empty-state">Keine Treffer gefunden.</div>';
+      },
+
+      openAccountSheet: function (replace) {
+        var B = REMK_BRIDGE, esc = B.esc, s = this.state, u = this.getActiveUser();
+        var roleChips = s.members.map(function (m) {
+          return '<button class="pill-btn ' + (m.id === u.id ? "active" : "") + '" onclick="REMK_APP.switchUser(\'' + m.id + '\')"><span class="dot" style="background:' + m.color + '"></span>' + esc(m.name) + '</button>';
+        }).join("");
+
+        var body =
+          '<div class="field"><label>Aktive Person / Rolle</label><div class="h-strip" style="margin-bottom:4px;">' + roleChips + '</div></div>' +
+          '<div class="calm-card">' +
+            '<div class="calm-row" onclick="REMK_APP.openStartPageSheet()"><div class="row-body"><div class="row-title">Start-Seite beim Öffnen</div><div class="row-sub">' + esc(window.REMK_WHEEL ? REMK_WHEEL.getStartPageLabel(this, u.id) : "RE:MK-Rad") + ' (' + esc(u.name) + ')</div></div>' + B.ICONS.chev + '</div>' +
+            '<div class="calm-row" onclick="REMK_APP.toggleHubViewMode()"><div class="row-body"><div class="row-title">HUB-Ansicht</div><div class="row-sub">' + (s.hubViewMode === "grid" ? "2×3 Touch-Kacheln" : "Dynamisches RE:MK-Rad (360° im Zentrum)") + '</div></div><span class="tag cyan">Wechseln</span></div>' +
+            '<div class="calm-row" onclick="REMK_APP.toggleOrbEnabled()"><div class="row-body"><div class="row-title">Schwebender Touch-Wechsler (Orb)</div><div class="row-sub">1-Tap 360° & Gedrückt halten für alle Bereiche</div></div><span class="tag ' + (s.orbEnabled !== false ? "emerald" : "") + '">' + (s.orbEnabled !== false ? "Aktiv" : "Aus") + '</span></div>' +
+            '<div class="calm-row" onclick="REMK_APP.openModuleSwitches()"><div class="row-body"><div class="row-title">Module ein- / ausschalten</div><div class="row-sub">Zähler, Finanzen, Verleih, Rundgänge, 360°, Study</div></div>' + B.ICONS.chev + '</div>' +
+            '<div class="calm-row" onclick="REMK_APP.toggleTheme()"><div class="row-body"><div class="row-title">Design-Modus</div><div class="row-sub">' + (s.theme === "dark" ? "Obsidian (Dunkel)" : "Arctic Ceramic (Hell)") + '</div></div><span class="tag">Wechseln</span></div>' +
+            '<div class="calm-row" onclick="REMK_APP.openMembersSheet()"><div class="row-body"><div class="row-title">Familie & Personenfarben</div><div class="row-sub">Personen, Rollen & Kinder-Widget-Sperre</div></div>' + B.ICONS.chev + '</div>' +
+            '<div class="calm-row" onclick="REMK_APP.openCloudSheet()"><div class="row-body"><div class="row-title">EU-Cloud-Sync (Supabase)</div><div class="row-sub">' + esc(this.getCloudStatusText()) + '</div></div>' + B.ICONS.chev + '</div>' +
+            '<div class="calm-row" onclick="REMK_APP.openFeedbackSheet()"><div class="row-body"><div class="row-title">Beta-Feedback melden</div><div class="row-sub">Fehler, Ideen oder Wünsche direkt an RE:MK senden</div></div><span class="tag orange">Beta</span></div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
+            '<button class="btn sm" onclick="REMK_APP.exportBackup()">Backup (.json)</button>' +
+            '<button class="btn sm" onclick="REMK_APP.triggerImportBackup()">Backup laden</button>' +
+            '<button class="btn sm cyan" onclick="REMK_APP.loadDemoHousehold()">Beispiel-Haushalt</button>' +
+            '<a class="btn sm" href="datenschutz.html" target="_blank">Datenschutz &amp; Impressum</a>' +
+            '<button class="btn sm danger" onclick="REMK_APP.resetDemo()">HUB leeren</button>' +
+          '</div>';
+        this.openSheet("Konto & Einstellungen", body, {
+          lockBackdrop: false, confirmDirty: false, replace: !!replace,
+          onRestore: function () { REMK_APP.openAccountSheet(true); }
+        });
+      },
+
+      openStartPageSheet: function (replace) {
+        var B = REMK_BRIDGE, esc = B.esc, u = this.getActiveUser();
+        var cur = (this.state.startPages && this.state.startPages[u.id]) || "360";
+        var opts = window.REMK_WHEEL ? REMK_WHEEL.getStartPageOptions(this) : [{ key: "hub", label: "RE:MK-Rad (Start-HUB)", sub: "" }];
+        var rows = opts.map(function (o) {
+          var active = o.key === cur;
+          return '<div class="calm-row" onclick="REMK_APP.setStartPage(\'' + o.key + '\')">' +
+            '<div class="row-body"><div class="row-title">' + esc(o.label) + '</div><div class="row-sub">' + esc(o.sub) + '</div></div>' +
+            '<span class="tag ' + (active ? "orange" : "") + '">' + (active ? "Aktiv" : "Wählen") + '</span>' +
+          '</div>';
+        }).join("");
+        var body =
+          '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px;">Wähle für <strong>' + esc(u.name) + '</strong>, welche Seite sich beim App-Start sofort öffnet:</div>' +
+          '<div class="calm-card">' + rows + '</div>' +
+          '<div class="action-bar"><button class="btn" onclick="REMK_APP.closeSheet()">Zurück</button><button class="btn primary" onclick="REMK_APP.closeAllSheets(true)">Fertig</button></div>';
+        this.openSheet("Start-Seite beim Öffnen", body, { lockBackdrop: false, confirmDirty: false, replace: !!replace });
+      },
+
+      setStartPage: function (key) {
+        var u = this.getActiveUser();
+        this.state.startPages = this.state.startPages || {};
+        this.state.startPages[u.id] = key;
+        var lbl = window.REMK_WHEEL ? REMK_WHEEL.getStartPageLabel(this, u.id) : key;
+        this.commit("Start-Seite (" + u.name + "): " + lbl);
+        this.openStartPageSheet(true);
+      },
+
+      toggleHubViewMode: function () {
+        this.state.hubViewMode = this.state.hubViewMode === "grid" ? "wheel" : "grid";
+        this.commit("Ansicht: " + (this.state.hubViewMode === "grid" ? "Touch-Kacheln" : "RE:MK-Rad"));
+        if (this._sheetOpen && document.getElementById("sheet-title").textContent === "Konto & Einstellungen") {
+          this.openAccountSheet(true);
+        }
+      },
+
+      toggleOrbEnabled: function () {
+        this.state.orbEnabled = this.state.orbEnabled === false;
+        this.commit("Touch-Wechsler: " + (this.state.orbEnabled ? "Aktiv" : "Aus"));
+        var _so = document.getElementById("subapp-overlay"); if (_so) _so.classList.toggle("orb-fullscreen", this.state.orbEnabled !== false);
+        if (window.REMK_WHEEL) REMK_WHEEL.updateOrbVisual();
+        if (this._sheetOpen) this.openAccountSheet(true);
+      },
+
+      openModuleSwitches: function (replace) {
+        var defs = [
+          { k: "objekte", n: "Objekte, Ersatzteile & DMS", d: "Haus, Auto, Geräte, Tech-Daten, QR" },
+          { k: "zaehler", n: "Zählerstände & Energie", d: "Strom, Wasser, Gas, km & Abschlag" },
+          { k: "finanzen", n: "Finanzen & Vertrags-Radar", d: "Zukunfts-Saldo, Buchungen, Sparziele" },
+          { k: "verleih", n: "Schlüssel & Verleih-Register", d: "Wer hat Ersatzschlüssel oder Werkzeug?" },
+          { k: "rundgaenge", n: "Saison- & Prüf-Rundgänge", d: "1-Tap SOP-Checklisten in Aufgaben" },
+          { k: "personen", n: "Personen-, Schul- & Wettkampf-Akte", d: "Noten, Turnen/Verein, Lizenzen, Packlisten & Freigaben" },
+          { k: "bilder", n: "Familien-Bilder & Alben", d: "Fotos sammeln inkl. Oma & Opa" },
+          { k: "remk360", n: "RE:MK 360° Andockung", d: "Fitness, Ernährung & Einkauf-Sync" },
+          { k: "remkStudy", n: "RE:MK Study Andockung", d: "Lernraum & Lernstand Kind" }
+        ];
+        var rows = defs.map(function (m) {
+          var on = app.isModEnabled(m.k);
+          return '<div class="calm-row" onclick="REMK_APP.toggleMod(\'' + m.k + '\')">' +
+            '<div class="row-body"><div class="row-title">' + m.n + '</div><div class="row-sub">' + m.d + '</div></div>' +
+            '<span class="tag ' + (on ? "emerald" : "") + '">' + (on ? "Aktiv" : "Aus") + '</span>' +
+          '</div>';
+        }).join("");
+        this.openSheet("Module ein- / ausschalten", '<div class="calm-card">' + rows + '</div><div class="action-bar"><button class="btn" onclick="REMK_APP.closeSheet()">Zurück</button><button class="btn primary" onclick="REMK_APP.closeAllSheets(true)">Fertig</button></div>', { lockBackdrop: false, confirmDirty: false, replace: !!replace });
+      },
+
+      toggleMod: function (key) {
+        this.state.modulesEnabled[key] = !this.isModEnabled(key);
+        this.commit();
+        this.openModuleSwitches(true);
+      },
+
+      switchUser: function (id) {
+        this.state.activeUserId = id;
+        var u = this.getActiveUser();
+        var isParent = u.role === "admin" || u.role === "parent";
+        if (!isParent && (this.activeModule === "finanzen" || this.activeModule === "haus")) this.closeModule(true);
+        if (u.role === "grandparent" && this.activeModule === "lager") this.closeModule(true);
+        if (this.activeSubApp === "360" && !isParent) this.closeSubApp(true);
+        if (this.activeSubApp === "study" && u.role === "grandparent") this.closeSubApp(true);
+        this.commit("Ansicht: " + u.name);
+        if (window.REMK_WHEEL) REMK_WHEEL.updateOrbVisual();
+        this.closeAllSheets(true);
+      },
+
+      toggleTheme: function () {
+        this.state.theme = this.state.theme === "dark" ? "light" : "dark";
+        document.body.classList.toggle("remk-light", this.state.theme === "light");
+        REMK_BRIDGE.saveState(this.state);
+        REMK_BRIDGE.syncThemeAcrossApps(this.state.theme);
+        this.syncNativeWidgets();
+        this.openAccountSheet(true);
+      },
+
+      openMembersSheet: function (replace) {
+        var B = REMK_BRIDGE, esc = B.esc;
+        var rows = this.state.members.map(function (m, i) {
+          return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">' +
+            '<input type="color" value="' + m.color + '" style="width:32px;height:32px;border:none;background:none;" onchange="REMK_APP.editMember(' + i + ',\'color\',this.value)">' +
+            '<input class="input" value="' + esc(m.name) + '" onchange="REMK_APP.editMember(' + i + ',\'name\',this.value)">' +
+            '<span class="tag">' + B.labelOf("role", m.role) + '</span>' +
+          '</div>';
+        }).join("");
+        var body =
+          rows +
+          '<div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px;">' +
+            '<div class="f-grid">' +
+              '<div class="field"><label>Neue Person</label><input class="input" id="f_nm_p" placeholder="z. B. Kind 2, Tante"></div>' +
+              '<div class="field"><label>Rolle</label><select id="f_nm_r"><option value="child">Kind</option><option value="grandparent">Großeltern</option><option value="parent">Eltern</option></select></div>' +
+            '</div>' +
+            '<button class="btn emerald sm" onclick="REMK_APP.addMember()">+ Person hinzufügen</button>' +
+          '</div>' +
+          '<div class="action-bar"><button class="btn" onclick="REMK_APP.closeSheet(true)">Zurück</button><button class="btn primary" onclick="REMK_APP.closeAllSheets(true)">Fertig</button></div>';
+        this.openSheet("Familie & Farben", body, { lockBackdrop: true, confirmDirty: false, replace: !!replace });
+      },
+
+      editMember: function (i, k, v) { this.state.members[i][k] = v; this.commit(); },
+      addMember: function () {
+        var n = (document.getElementById("f_nm_p").value || "").trim();
+        if (!n) return;
+        var r = document.getElementById("f_nm_r").value;
+        var cols = ["#a78bfa", "#22d3ee", "#fb7185", "#facc15"];
+        this.state.members.push({ id: REMK_BRIDGE.uid("u"), name: n, role: r, color: cols[this.state.members.length % cols.length], widgetLockOwnOnly: r === "child" });
+        this.commit(n + " hinzugefügt");
+        this.openMembersSheet(true);
+      },
+
+      getCloudStatusText: function () {
+        var c = (this.state && this.state.syncConfig) || {};
+        var sess = REMK_BRIDGE.sbGetSession();
+        if (sess && c.householdId) {
+          return "EU-Frankfurt · " + (c.householdName || "Haushalt") + " (" + (c.cloudRole || "parent") + ")";
+        }
+        if (sess) return "Angemeldet (" + (sess.user && sess.user.email ? sess.user.email : "Konto") + ") · Haushalt wählen";
+        if (c.apiUrl) return "Verbunden (Legacy Google Sheet)";
+        return "Lokal · Offline-Modus (optional aktivierbar)";
+      },
+
+      checkBetaOnboarding: function () {
+        try {
+          if (localStorage.getItem("remk_v41_beta_consent")) return;
+        } catch (e) { return; }
+        var body =
+          '<div style="font-size:0.86rem;line-height:1.55;color:var(--text-2);margin-bottom:12px;">' +
+            'Willkommen in der öffentlichen <strong>RE:MK v41.6.1 Beta</strong> (RE:MK 360° · RE:MK Study · Modular HUB).' +
+          '</div>' +
+          '<div class="calm-card" style="padding:12px 14px;font-size:0.8rem;line-height:1.55;color:var(--text-2);margin-bottom:12px;">' +
+            '<div style="margin-bottom:6px;"><strong>1. Offline-First &amp; EU-Cloud:</strong> Du kannst sofort komplett lokal starten oder optional den kostenlosen EU-Haushalts-Sync (Supabase Frankfurt) aktivieren.</div>' +
+            '<div style="margin-bottom:6px;"><strong>2. Beta-Datensicherung:</strong> Bei reiner Browser-Nutzung (besonders unter iOS Safari) bitte regelmäßig <em>Konto → Backup (.json)</em> nutzen.</div>' +
+            '<div><strong>3. Eigenverantwortung:</strong> Kein Medizinprodukt (EU-MDR), keine ärztliche, steuerliche oder Finanzberatung.</div>' +
+          '</div>' +
+          '<label class="chk-line" style="margin-bottom:12px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface-2);">' +
+            '<input type="checkbox" id="beta_consent_chk">' +
+            '<span style="font-size:0.8rem;line-height:1.4;">Ich habe die <a href="datenschutz.html" target="_blank" style="color:var(--orange);font-weight:700;">Datenschutzerklärung, das Impressum (§ 5 DDG) &amp; die Beta-Hinweise</a> gelesen und nutze die App eigenverantwortlich.</span>' +
+          '</label>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<button class="btn primary" onclick="REMK_APP.acceptBetaOnboarding(\'local\')">Lokal starten (ohne Konto)</button>' +
+            '<button class="btn cyan" onclick="REMK_APP.acceptBetaOnboarding(\'cloud\')">Mit EU-Cloud-Konto starten</button>' +
+          '</div>';
+        this.openSheet("Willkommen zur RE:MK Beta", body, { lockBackdrop: true, confirmDirty: false });
+        var closeBtn = document.getElementById("sheet-close-btn");
+        if (closeBtn) closeBtn.style.display = "none";
+      },
+
+      acceptBetaOnboarding: function (mode) {
+        var chk = document.getElementById("beta_consent_chk");
+        if (!chk || !chk.checked) {
+          this.toast("Bitte zuerst das Häkchen bei den Beta- & Datenschutzhinweisen setzen.");
+          return;
+        }
+        try {
+          localStorage.setItem("remk_v41_beta_consent", "v41.4:" + REMK_BRIDGE.nowIso());
+        } catch (e) {}
+        var closeBtn = document.getElementById("sheet-close-btn");
+        if (closeBtn) closeBtn.style.display = "";
+        this.closeAllSheets(true);
+        if (mode === "cloud") {
+          this.openCloudSheet();
+        } else {
+          this.toast("Willkommen in RE:MK Beta!");
+          if (window.REMK_WHEEL && !this._widgetNavigated) REMK_WHEEL.applyStartPage(this);
+        }
+      },
+
+      openCloudSheet: function (replace) {
+        var c = this.state.syncConfig || {}, esc = REMK_BRIDGE.esc;
+        var sess = REMK_BRIDGE.sbGetSession();
+        var topHtml = "";
+
+        if (!sess) {
+          topHtml =
+            '<div style="font-size:0.8rem;color:var(--text-2);line-height:1.5;margin-bottom:10px;">' +
+              'Melde dich kostenlos über unseren <strong>EU-Server in Frankfurt (Supabase)</strong> an. Ein Konto gilt für HUB, RE:MK 360°, RE:MK Study &amp; deine Wear-OS-Watch.' +
+            '</div>' +
+            '<div class="field"><label>E-Mail-Adresse</label><input type="email" class="input" id="sb_email" placeholder="name@beispiel.de" autocomplete="email"></div>' +
+            '<div class="field"><label>Passwort (mind. 6 Zeichen)</label><input type="password" class="input" id="sb_pass" placeholder="••••••••" autocomplete="current-password"></div>' +
+            '<div class="field"><label>Anzeigename (bei Neuregistrierung)</label><input class="input" id="sb_name" value="' + esc(this.getActiveUser().name || "Ich") + '" placeholder="z. B. Jochen, Lisa"></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
+              '<button class="btn primary" style="flex:1;" onclick="REMK_APP.sbDoLogin()">Anmelden</button>' +
+              '<button class="btn cyan" style="flex:1;" onclick="REMK_APP.sbDoRegister()">Neu registrieren</button>' +
+            '</div>';
+        } else if (!c.householdId) {
+          var mail = (sess.user && sess.user.email) || "";
+          topHtml =
+            '<div class="calm-card" style="padding:12px 14px;margin-bottom:12px;">' +
+              '<div style="font-size:0.78rem;color:var(--emerald);font-weight:700;">✓ Angemeldet als ' + esc(mail) + '</div>' +
+              '<div style="font-size:0.78rem;color:var(--text-2);margin-top:4px;">Starte deinen eigenen Haushalt oder tritt einem bestehenden per rollengeschütztem Einladungscode (E- / K- / G-) bei:</div>' +
+            '</div>' +
+            '<div class="calm-card" style="padding:12px 14px;margin-bottom:12px;">' +
+              '<div style="font-weight:700;font-size:0.86rem;margin-bottom:8px;">Option A: Neuen eigenen Haushalt anlegen</div>' +
+              '<div class="field"><label>Haushaltsname</label><input class="input" id="sb_hh_name" placeholder="z. B. Familie Muster / Zuhause Oma &amp; Opa"></div>' +
+              '<div class="field"><label>Dein Name</label><input class="input" id="sb_hh_me" value="' + esc(this.getActiveUser().name || "Admin") + '"></div>' +
+              '<button class="btn primary sm" onclick="REMK_APP.sbDoCreateHousehold()">Haushalt anlegen &amp; synchronisieren</button>' +
+            '</div>' +
+            '<div class="calm-card" style="padding:12px 14px;margin-bottom:12px;">' +
+              '<div style="font-weight:700;font-size:0.86rem;margin-bottom:8px;">Option B: Haushalt beitreten (Rolle automatisch per Code)</div>' +
+              '<div class="field"><label>Einladungscode (E- Eltern · K- Kind · G- Großeltern)</label><input class="input" id="sb_join_code" placeholder="z. B. E-A1B2C3 oder K-D4E5F6" style="text-transform:uppercase;"></div>' +
+              '<div class="field"><label>Dein Name</label><input class="input" id="sb_join_name" value="' + esc(this.getActiveUser().name || "Mitglied") + '"></div>' +
+              '<button class="btn cyan sm" onclick="REMK_APP.sbDoJoinHousehold()">Sicher mit Code beitreten</button>' +
+            '</div>' +
+            '<button class="btn sm danger" onclick="REMK_APP.sbDoLogout()">Abmelden</button>';
+        } else {
+          var mail2 = (sess.user && sess.user.email) || "";
+          var lastS = c.lastSyncAt ? String(c.lastSyncAt).replace("T", " ").slice(0, 16) : "Noch nicht synchronisiert";
+          var isAdultAdmin = (c.cloudRole === "admin" || c.cloudRole === "parent");
+          var codes = c.inviteCodes || {};
+          var hhList = Array.isArray(c.householdsList) ? c.householdsList : [];
+
+          // Multi-Haushalt-Umschalter (z. B. Großeltern: eigener Haushalt + Zweit-Haushalt)
+          var multiHhHtml = "";
+          if (hhList.length > 1) {
+            multiHhHtml =
+              '<div class="calm-card" style="padding:12px 14px;margin-bottom:12px;">' +
+                '<div style="font-size:0.74rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:8px;">Meine Haushalte wechseln</div>' +
+                hhList.map(function (h) {
+                  var active = (h.id === c.householdId);
+                  return '<div class="calm-row">' +
+                    '<div class="row-body"><div class="row-title">' + esc(h.name) + (h.isPrimary ? ' ★' : '') + '</div><div class="row-sub">Rolle: ' + esc(h.role) + (h.isPrimary ? ' · Haupt-Haushalt (Watch)' : '') + '</div></div>' +
+                    (active
+                      ? '<span class="tag emerald">Aktiv</span>'
+                      : '<button class="btn sm cyan" onclick="REMK_APP.sbDoSwitchHousehold(\'' + esc(h.id) + '\',false)">Öffnen</button>') +
+                    (!h.isPrimary ? '<button class="btn sm" onclick="REMK_APP.sbDoSwitchHousehold(\'' + esc(h.id) + '\',true)" title="Als Haupt-Haushalt setzen">★</button>' : '') +
+                  '</div>';
+                }).join("") +
+              '</div>';
+          }
+
+          // Getrennte 3-Rollen-Einladungscodes (nur für Admin/Eltern sichtbar!)
+          var codesHtml = "";
+          if (isAdultAdmin) {
+            var codeItems = [
+              { role: "parent", lbl: "Eltern / Partner", val: codes.parent || c.inviteCode, col: "var(--cyan)" },
+              { role: "child", lbl: "Kind (sicher eingeschränkt)", val: codes.child, col: "var(--emerald)" },
+              { role: "grandparent", lbl: "Großeltern (Familien-Gast)", val: codes.grandparent, col: "var(--orange)" }
+            ];
+            codesHtml =
+              '<div style="margin-top:10px;display:grid;gap:6px;">' +
+                codeItems.filter(function (ci) { return !!ci.val; }).map(function (ci) {
+                  return '<div style="padding:8px 10px;border-radius:10px;background:var(--surface-2);display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                    '<div><div style="font-size:0.68rem;color:var(--text-muted);">' + ci.lbl + '</div><strong style="font-size:0.92rem;letter-spacing:1px;color:' + ci.col + ';">' + esc(ci.val) + '</strong></div>' +
+                    '<div style="display:flex;gap:4px;">' +
+                      '<button class="btn sm cyan" onclick="REMK_APP.copyTextVal(\'' + esc(ci.val) + '\')">Kopieren</button>' +
+                      (c.cloudRole === "admin" ? '<button class="btn sm" onclick="REMK_APP.sbDoRotateCode(\'' + ci.role + '\')" title="Neuen Code erzeugen">↻</button>' : '') +
+                    '</div>' +
+                  '</div>';
+                }).join("") +
+              '</div>';
+          }
+
+          var poolInfo = c.licensePool
+            ? ('Tarif: <strong>' + esc(c.licensePool.plan_code) + '</strong> (' + (Number(c.licensePool.base_seats || 1) + Number(c.licensePool.extra_seats || 0)) + ' Plätze)')
+            : (c.licenseActive !== false ? 'RE:MK 360° Lizenz: <strong style="color:var(--emerald);">Aktiv</strong>' : 'RE:MK 360° Lizenz: <strong style="color:var(--orange);">Free / Basis</strong>');
+
+          topHtml =
+            '<div class="calm-card" style="padding:14px;margin-bottom:12px;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+                '<strong style="font-size:0.95rem;">' + esc(c.householdName || "Mein Haushalt") + '</strong>' +
+                '<span class="tag emerald">EU-Frankfurt v41.4</span>' +
+              '</div>' +
+              '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.55;">' +
+                '<div>Konto: <strong>' + esc(mail2) + '</strong> · Rolle: <strong>' + esc(c.cloudRole || "parent") + '</strong></div>' +
+                '<div>' + poolInfo + '</div>' +
+                '<div>Letzter Sync: ' + esc(lastS) + '</div>' +
+              '</div>' +
+              codesHtml +
+            '</div>' +
+            multiHhHtml +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+              '<button class="btn sm cyan" onclick="REMK_APP.pullCloud()">↻ Jetzt abrufen</button>' +
+              '<button class="btn sm primary" onclick="REMK_APP.pushCloudNow()">↑ Jetzt sichern</button>' +
+              '<button class="btn sm" onclick="REMK_APP.openWatchPairSheet()">⌚ Watch koppeln</button>' +
+              '<button class="btn sm" onclick="REMK_APP.openSharedPlansSheet()">📋 Geteilte Pläne</button>' +
+              '<button class="btn sm danger" onclick="REMK_APP.sbDoLogout()">Abmelden</button>' +
+            '</div>' +
+            '<details class="fold" style="margin-bottom:10px;"><summary>Bestandskunden-Umzug (alter Sheet-Key) &amp; Zweit-Haushalt</summary>' +
+              '<div style="margin-top:10px;">' +
+                '<div class="field"><label>Alter RE:MK-Lizenz-Key (einmalig einlösen)</label><input class="input" id="sb_legacy_key" placeholder="z. B. REMK-BETA-01" style="text-transform:uppercase;"></div>' +
+                '<button class="btn sm primary" onclick="REMK_APP.sbDoRedeemLegacy()">Lizenz in EU-Cloud umziehen</button>' +
+                '<hr style="border:none;border-top:1px solid var(--border);margin:12px 0;">' +
+                '<div class="field"><label>Weiterem Haushalt beitreten (z. B. Großeltern → Familie)</label><input class="input" id="sb_join_extra_code" placeholder="z. B. G-123ABC" style="text-transform:uppercase;"></div>' +
+                '<button class="btn sm cyan" onclick="REMK_APP.sbDoJoinExtraHousehold()">Zweit-Haushalt hinzufügen</button>' +
+              '</div>' +
+            '</details>';
+        }
+
+        var legacyHtml =
+          '<details class="fold" style="margin-top:12px;"><summary>Erweitert · App-URLs &amp; Legacy Apps Script</summary>' +
+            '<div style="margin-top:10px;">' +
+              '<div class="field"><label>RE:MK 360° Live-URL (Fallback)</label><input class="input" id="s_360" value="' + esc(c.remk360LiveUrl || "https://remk.eu") + '"></div>' +
+              '<div class="field"><label>RE:MK Study Live-URL (Fallback)</label><input class="input" id="s_study" value="' + esc(c.remkStudyLiveUrl || "") + '" placeholder="https://..."></div>' +
+              '<div class="field"><label>Google Apps Script URL (optional, Legacy)</label><input class="input" id="s_url" value="' + esc(c.apiUrl || "") + '" placeholder="https://script.google.com/macros/s/.../exec"></div>' +
+              '<div class="f-grid">' +
+                '<div class="field"><label>Legacy-Code</label><input class="input" id="s_code" value="' + esc(c.householdCode || "FAM-REMK-01") + '"></div>' +
+                '<div class="field"><label>Legacy-PIN</label><input type="password" class="input" id="s_pin" value="' + esc(c.pin || "") + '"></div>' +
+              '</div>' +
+              '<button class="btn sm" onclick="REMK_APP.saveCloud()">Erweiterte URLs speichern</button>' +
+            '</div>' +
+          '</details>';
+
+        this.openSheet("EU-Cloud, Watch &amp; Lizenzen", topHtml + legacyHtml, {
+          lockBackdrop: false, confirmDirty: false, replace: !!replace
+        });
+      },
+
+      copyTextVal: function (val) {
+        if (!val) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(val).catch(function () {});
+        this.toast("Kopiert: " + val);
+      },
+
+      sbDoSwitchHousehold: async function (hhId, makePrimary) {
+        this.toast("Wechsle Haushalt…");
+        var res = await REMK_BRIDGE.sbSwitchHousehold(this.state, hhId, !!makePrimary);
+        if (!res.ok) { this.toast(res.message || "Wechsel fehlgeschlagen"); return; }
+        this.render();
+        this.syncNativeWidgets();
+        this.toast("Haushalt aktiv: " + (this.state.syncConfig.householdName || ""));
+        this.openCloudSheet(true);
+      },
+
+      sbDoRotateCode: async function (role) {
+        this.toast("Erzeuge neuen Einladungscode…");
+        var res = await REMK_BRIDGE.sbRotateInviteCode(this.state, role);
+        if (!res.ok) { this.toast(res.message || "Fehler beim Erneuern"); return; }
+        this.toast("Neuer Code erzeugt: " + (res.code || ""));
+        this.openCloudSheet(true);
+      },
+
+      sbDoRedeemLegacy: async function () {
+        var kEl = document.getElementById("sb_legacy_key");
+        var key = kEl ? (kEl.value || "").trim() : "";
+        if (!key) { this.toast("Bitte alten Lizenz-Key eingeben"); return; }
+        this.toast("Prüfe & übernehme Lizenz…");
+        var res = await REMK_BRIDGE.sbRedeemLegacyLicense(this.state, key, this.getActiveUser().name);
+        if (!res.ok) { this.toast(res.message || "Key ungültig oder bereits genutzt"); return; }
+        this.toast("Lizenz erfolgreich in die EU-Cloud umgezogen!");
+        this.openCloudSheet(true);
+      },
+
+      sbDoJoinExtraHousehold: async function () {
+        var el = document.getElementById("sb_join_extra_code");
+        var code = el ? (el.value || "").trim() : "";
+        if (!code) { this.toast("Bitte Einladungscode eingeben"); return; }
+        this.toast("Füge Zweit-Haushalt hinzu…");
+        var res = await REMK_BRIDGE.sbJoinHousehold(this.state, code, this.getActiveUser().name || "Mitglied");
+        if (!res.ok) { this.toast(res.message || "Code ungültig"); return; }
+        this.render();
+        this.toast("Zweit-Haushalt hinzugefügt!");
+        this.openCloudSheet(true);
+      },
+
+      openWatchPairSheet: async function () {
+        this.toast("Erzeuge 6-stelligen Watch-Code…");
+        var res = await REMK_BRIDGE.sbCreateWatchPairingCode(this.state);
+        if (!res.ok) { this.toast(res.message || "Bitte zuerst in der EU-Cloud anmelden"); return; }
+        var code = String(res.code || "");
+        var pretty = code.length === 6 ? (code.slice(0, 3) + " " + code.slice(3)) : code;
+        var html =
+          '<div class="calm-card" style="padding:18px;text-align:center;margin-bottom:12px;">' +
+            '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;">Einmaliger Kopplungscode (5 Minuten gültig)</div>' +
+            '<div style="font-size:2.1rem;font-weight:900;letter-spacing:4px;color:var(--orange);margin:8px 0;">' + REMK_BRIDGE.esc(pretty) + '</div>' +
+            '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">Tippe diese 6 Ziffern auf deiner <strong>Wear OS Watch</strong> unter <em>Schnell-Kopplung</em> ein. Kein E-Mail- oder Passwort-Tippen auf der Uhr nötig.</div>' +
+            '<button class="btn primary sm" style="margin-top:12px;" onclick="REMK_APP.copyTextVal(\'' + REMK_BRIDGE.esc(code) + '\')">Code kopieren</button>' +
+          '</div>';
+        this.openSheet("Wear OS Watch koppeln", html, { lockBackdrop: false, confirmDirty: false });
+      },
+
+      openSharedPlansSheet: async function () {
+        var esc = REMK_BRIDGE.esc;
+        var res = await REMK_BRIDGE.sbLoadSharedPlans(this.state);
+        var plans = res.plans || [];
+        var listHtml = plans.length ? plans.map(function (p) {
+          var tLbl = p.plan_type === "nutrition" ? "Ernährung" : (p.plan_type === "combo" ? "Kombi" : "Training");
+          return '<div class="calm-row">' +
+            '<div class="row-body"><div class="row-title">' + esc(p.title) + '</div><div class="row-sub">' + tLbl + ' · von ' + esc(p.creator_name || "Familie") + ' · Zielgruppe: ' + esc(p.audience_tag || "alle") + '</div></div>' +
+            '<button class="btn sm primary" onclick="REMK_APP.adoptSharedPlanTo360(\'' + esc(p.id) + '\')">Für mich in 360°</button>' +
+          '</div>';
+        }).join("") : '<div class="empty-msg">Noch keine geteilten Trainings- oder Ernährungs-Vorlagen im Haushalt.</div>';
+
+        window.__remkSharedPlansCache = plans;
+        var html =
+          '<div style="font-size:0.8rem;color:var(--text-2);line-height:1.5;margin-bottom:10px;">' +
+            'Teile deinen aktuellen RE:MK 360°-Plan als Vorlage im Haushalt. Beim <strong>1-Klick-Übernehmen</strong> passt RE:MK 360° Kalorien, Portionen, Gewichte &amp; Gelenkschutz automatisch an dein eigenes Profil an.' +
+          '</div>' +
+          '<div class="calm-card" style="padding:12px 14px;margin-bottom:12px;">' +
+            '<div style="font-weight:700;font-size:0.84rem;margin-bottom:8px;">Aktuellen 360°-Plan für den Haushalt freigeben</div>' +
+            '<div class="field"><label>Titel der Vorlage</label><input class="input" id="sp_title" placeholder="z. B. Familien-Wochenplan oder Home-Zirkel"></div>' +
+            '<div class="f-grid">' +
+              '<div class="field"><label>Typ</label><select id="sp_type"><option value="nutrition">Ernährungsplan (auto-skaliert)</option><option value="training">Trainingsplan (auto-angepasst)</option><option value="combo">Kombi-Woche</option></select></div>' +
+              '<div class="field"><label>Zielgruppe</label><select id="sp_aud"><option value="all">Alle (auto-skaliert)</option><option value="nutrition_week">Familien-Küche</option><option value="family_circuit">Familien-Zirkel</option><option value="home_workout">Home-Workout</option><option value="mobility">Mobility</option><option value="seniors">Gelenkschonend / Senioren</option><option value="gym_split">Gym-Split</option></select></div>' +
+            '</div>' +
+            '<button class="btn cyan sm" onclick="REMK_APP.shareCurrent360Plan()">Plan im Haushalt teilen</button>' +
+          '</div>' +
+          '<div class="calm-card">' + listHtml + '</div>';
+        this.openSheet("1-Klick-Plan-Sharing (HUB ↔ 360°)", html, { lockBackdrop: false, confirmDirty: false });
+      },
+
+      shareCurrent360Plan: async function () {
+        var title = (document.getElementById("sp_title").value || "").trim() || "Familien-Vorlage";
+        var pType = document.getElementById("sp_type").value || "nutrition";
+        var aud = document.getElementById("sp_aud").value || "all";
+        var metaRaw = {};
+        try { metaRaw = JSON.parse(localStorage.getItem("remk_last_plan_meta") || "{}"); } catch (e) {}
+        var res = await REMK_BRIDGE.sbSharePlanToHub(this.state, {
+          creatorName: this.getActiveUser().name || "Familie",
+          planType: pType,
+          title: title,
+          audienceTag: aud,
+          planPayload: { meta: metaRaw, sharedAt: REMK_BRIDGE.nowIso() }
+        });
+        if (!res.ok) { this.toast(res.message || "Teilen fehlgeschlagen"); return; }
+        this.toast("Vorlage im Haushalt geteilt!");
+        this.openSharedPlansSheet();
+      },
+
+      adoptSharedPlanTo360: function (planId) {
+        var list = window.__remkSharedPlansCache || [];
+        var p = list.find(function (x) { return x.id === planId; });
+        if (!p) return;
+        try {
+          localStorage.setItem("remk_pending_hub_shared_plan_v1", JSON.stringify({
+            id: p.id, title: p.title, planType: p.plan_type, audienceTag: p.audience_tag,
+            adaptRules: p.adapt_rules, payload: p.plan_payload, adoptedAt: REMK_BRIDGE.nowIso()
+          }));
+        } catch (e) {}
+        this.closeAllSheets(true);
+        this.toast("Vorlage an RE:MK 360° übergeben (Auto-Anpassung aktiv)");
+        this.launchSubApp("360");
+      },
+
+      sbDoLogin: async function () {
+        var email = (document.getElementById("sb_email").value || "").trim();
+        var pass = document.getElementById("sb_pass").value || "";
+        if (!email || pass.length < 6) { this.toast("Bitte E-Mail & Passwort (mind. 6 Zeichen) eingeben."); return; }
+        this.toast("Anmeldung läuft…");
+        var res = await REMK_BRIDGE.sbSignIn(this.state, email, pass);
+        if (!res.ok) { this.toast(res.message || "Anmeldung fehlgeschlagen"); return; }
+        if (this.state.syncConfig.householdId) {
+          await REMK_BRIDGE.sbPullState(this.state);
+          this.render();
+          this.syncNativeWidgets();
+          this.toast("Verbunden & synchronisiert!");
+        } else {
+          this.toast("Angemeldet — jetzt Haushalt wählen");
+        }
+        this.openCloudSheet(true);
+      },
+
+      sbDoRegister: async function () {
+        var email = (document.getElementById("sb_email").value || "").trim();
+        var pass = document.getElementById("sb_pass").value || "";
+        var name = (document.getElementById("sb_name").value || "Admin").trim();
+        if (!email || pass.length < 6) { this.toast("Bitte gültige E-Mail & Passwort (mind. 6 Zeichen) eingeben."); return; }
+        this.toast("Konto wird erstellt…");
+        var res = await REMK_BRIDGE.sbSignUp(this.state, email, pass, name);
+        if (!res.ok) { this.toast(res.message || "Registrierung fehlgeschlagen"); return; }
+        if (res.needsConfirm) {
+          alert(res.message);
+          return;
+        }
+        this.toast("Konto aktiv — jetzt Haushalt anlegen!");
+        this.openCloudSheet(true);
+      },
+
+      sbDoCreateHousehold: async function () {
+        var hhName = (document.getElementById("sb_hh_name").value || "Mein Haushalt").trim();
+        var me = (document.getElementById("sb_hh_me").value || "Admin").trim();
+        this.toast("Haushalt wird erstellt…");
+        var res = await REMK_BRIDGE.sbCreateHousehold(this.state, hhName, me);
+        if (!res.ok) { this.toast(res.message || "Fehler beim Anlegen"); return; }
+        this.render();
+        this.toast("Haushalt aktiv & gesichert!");
+        this.openCloudSheet(true);
+      },
+
+      sbDoJoinHousehold: async function () {
+        var code = (document.getElementById("sb_join_code").value || "").trim();
+        var me = (document.getElementById("sb_join_name").value || "Mitglied").trim();
+        this.toast("Prüfe rollengeschützten Code…");
+        var res = await REMK_BRIDGE.sbJoinHousehold(this.state, code, me);
+        if (!res.ok) { this.toast(res.message || "Code ungültig"); return; }
+        this.render();
+        this.syncNativeWidgets();
+        this.toast("Haushalt verbunden & geladen!");
+        this.openCloudSheet(true);
+      },
+
+      sbDoLogout: async function () {
+        await REMK_BRIDGE.sbSignOut(this.state);
+        this.render();
+        this.toast("Von EU-Cloud abgemeldet (lokale Daten bleiben erhalten)");
+        this.openCloudSheet(true);
+      },
+
+      copyInviteCode: function () {
+        var code = (this.state.syncConfig && this.state.syncConfig.inviteCode) || "";
+        if (!code) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(function () {});
+        this.toast("Code kopiert: " + code);
+      },
+
+      pushCloudNow: async function () {
+        this.toast("Sichere in EU-Cloud…");
+        var res = await REMK_BRIDGE.syncWithCloud(this.state, "push");
+        if (res.ok) {
+          this.renderHeader();
+          this.toast("In EU-Cloud gesichert!");
+          this.openCloudSheet(true);
+        } else {
+          this.toast(res.message || "Sicherung fehlgeschlagen");
+        }
+      },
+
+      saveCloud: function () {
+        var uEl = document.getElementById("s_url");
+        var cEl = document.getElementById("s_code");
+        var pEl = document.getElementById("s_pin");
+        var u360 = document.getElementById("s_360");
+        var uSt = document.getElementById("s_study");
+        if (uEl) this.state.syncConfig.apiUrl = (uEl.value || "").trim();
+        if (cEl) this.state.syncConfig.householdCode = (cEl.value || "FAM-REMK-01").trim();
+        if (pEl) this.state.syncConfig.pin = (pEl.value || "").trim();
+        if (u360) this.state.syncConfig.remk360LiveUrl = (u360.value || "https://remk.eu").trim();
+        if (uSt) this.state.syncConfig.remkStudyLiveUrl = (uSt.value || "").trim();
+        this.closeSheet(true);
+        this.commit("Einstellungen gespeichert");
+      },
+
+      pullCloud: async function () {
+        this.toast("Rufe Daten ab…");
+        var res = await REMK_BRIDGE.syncWithCloud(this.state, "pull");
+        if (res.ok) {
+          if (res.data && res.data.stateJson) {
+            this.state = Object.assign(this.state, JSON.parse(res.data.stateJson));
+            REMK_BRIDGE.saveState(this.state);
+          }
+          this.render();
+          this.syncNativeWidgets();
+          this.toast("Sync erfolgreich");
+          if (this._sheetOpen) this.openCloudSheet(true);
+        } else this.toast(res.message || "Offline-Modus");
+      },
+
+      openFeedbackSheet: function () {
+        var body =
+          '<div style="font-size:0.8rem;color:var(--text-2);margin-bottom:10px;">Hilf uns, RE:MK v41.4 besser zu machen — melde Fehler, fehlende Funktionen oder Lob direkt an Jochen:</div>' +
+          '<div class="field"><label>Bereich / Modul</label><select id="fb_mod">' +
+            '<option value="hub">Start-HUB / RE:MK-Rad</option>' +
+            '<option value="360">RE:MK 360°</option>' +
+            '<option value="study">RE:MK Study</option>' +
+            '<option value="aufgaben">Aufgaben</option>' +
+            '<option value="kalender">Kalender</option>' +
+            '<option value="lager">Einkauf &amp; Vorrat</option>' +
+            '<option value="haus">Objekte, Zähler &amp; DMS</option>' +
+            '<option value="finanzen">Finanzen</option>' +
+            '<option value="cloud">EU-Cloud-Sync</option>' +
+          '</select></div>' +
+          '<div class="field"><label>Deine Nachricht</label><textarea id="fb_txt" rows="4" placeholder="Was lief gut oder wo hat etwas gehakt?"></textarea></div>' +
+          '<div class="action-bar"><button class="btn" onclick="REMK_APP.closeSheet()">Abbrechen</button><button class="btn primary" onclick="REMK_APP.submitFeedback()">Feedback senden</button></div>';
+        this.openSheet("Beta-Feedback", body, { lockBackdrop: true, confirmDirty: false });
+      },
+
+      submitFeedback: async function () {
+        var mod = (document.getElementById("fb_mod").value || "hub");
+        var txt = (document.getElementById("fb_txt").value || "").trim();
+        if (!txt) { this.toast("Bitte kurz eine Nachricht eingeben."); return; }
+        var res = await REMK_BRIDGE.sbSendFeedback(this.state, mod, txt);
+        if (res.ok) {
+          this.closeSheet(true);
+          this.toast("Danke! Feedback wurde gespeichert.");
+        } else if (res.needsLogin || res.offline) {
+          var sub = encodeURIComponent("RE:MK v41.6.1 Beta-Feedback [" + mod + "]");
+          var bdy = encodeURIComponent(txt);
+          window.open("mailto:jochen.rube@remk.eu?subject=" + sub + "&body=" + bdy, "_blank");
+          this.closeSheet(true);
+          this.toast("E-Mail-Entwurf geöffnet");
+        } else {
+          this.toast(res.message || "Senden fehlgeschlagen");
+        }
+      },
+
+      triggerImportBackup: function () {
+        var inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = ".json,application/json";
+        inp.onchange = function (ev) {
+          var file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          var r = new FileReader();
+          r.onload = function (e) {
+            try {
+              var parsed = JSON.parse(String(e.target.result || ""));
+              if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.members)) {
+                app.toast("Ungültige RE:MK Backup-Datei.");
+                return;
+              }
+              app.openConfirmSheet("Backup wiederherstellen?", "Lokale HUB-Daten mit diesem Backup ersetzen?", function () {
+                var curSync = app.state.syncConfig;
+                app.state = Object.assign(REMK_BRIDGE.buildCleanState(), parsed);
+                app.state.syncConfig = Object.assign(app.state.syncConfig || {}, curSync || {});
+                app.closeAllSheets(true);
+                app.commit("Backup wiederhergestellt");
+              }, { danger: true, confirmText: "Ersetzen" });
+            } catch (err) {
+              app.toast("Backup konnte nicht gelesen werden.");
+            }
+          };
+          r.readAsText(file);
+        };
+        inp.click();
+      },
+
+      openKiSheet: function () {
+        var prompts = [
+          { n: "Kassenbon → Budget", t: 'Lies diesen Bon aus (NUR JSON): {"type":"expense","title":"Supermarkt","amount":42.50,"category":"Lebensmittel"}' },
+          { n: "Brief → Termin", t: 'Extrahiere Termin als JSON: {"type":"event","title":"...","date":"2026-12-15","time":"18:00","visibility":"family"}' },
+          { n: "Zählerfoto → Stand", t: 'Lies Zählerstand als JSON: {"type":"meter","value":48320}' },
+          { n: "Klassenarbeit → Aufgabe", t: 'Gib Haupt-Förderthema als JSON aus: {"type":"task","title":"Mathe üben: Bruchrechnen","priority":"high"}' }
+        ];
+        this._kiP = prompts;
+        var body =
+          '<div class="h-strip">' + prompts.map(function (p, i) {
+            return '<button class="pill-btn" onclick="REMK_APP.copyKi(' + i + ')">' + p.n + '</button>';
+          }).join("") + '</div>' +
+          '<div class="field"><label>JSON-Antwort einfügen</label><textarea id="ki_in" rows="4" placeholder=\'{"type":"expense","title":"REWE","amount":54.20}\'></textarea></div>' +
+          '<div class="action-bar"><button class="btn" onclick="REMK_APP.closeSheet()">Abbrechen</button><button class="btn primary" onclick="REMK_APP.importKi()">Importieren</button></div>';
+        this.openSheet("KI-Bridge Import", body);
+      },
+
+      copyKi: function (i) { if (navigator.clipboard) navigator.clipboard.writeText(this._kiP[i].t); this.toast("Vorlage kopiert"); },
+      importKi: function () {
+        try {
+          var raw = document.getElementById("ki_in").value;
+          var m = raw.match(/\{[\s\S]*\}/);
+          var o = JSON.parse(m ? m[0] : raw);
+          if (o.type === "expense") this.state.finanzen.ausgaben.unshift({ id: REMK_BRIDGE.uid("exp"), title: o.title || "Bon", amount: parseFloat(o.amount) || 0, date: REMK_BRIDGE.todayIso(0), category: o.category || "Alltag", assetId: "", visibility: "parents" });
+          else if (o.type === "event") this.state.kalender.push({ id: REMK_BRIDGE.uid("ev"), date: o.date || REMK_BRIDGE.todayIso(0), time: o.time || "16:00", title: o.title || "Termin", personIds: [this.getActiveUser().id], visibility: o.visibility || "family", category: "Termin", isRoutine: false, comments: [] });
+          else if (o.type === "task") this.state.aufgaben.unshift({ id: REMK_BRIDGE.uid("A"), type: "task", title: o.title || "Aufgabe", checklist: [], assignees: [this.getActiveUser().id], teamRule: "one_enough", priority: o.priority || "normal", status: "open", createdAt: REMK_BRIDGE.nowIso(), createdBy: this.getActiveUser().id, dueAt: REMK_BRIDGE.todayIso(1), completedAt: "", completedBy: "", recurrence: "once", requiresReview: true, assetId: "", visibility: "family", costEur: 0, photoId: "" });
+          else if (o.type === "meter" && this.state.zaehler[0]) this.state.zaehler[0].readings.push({ date: REMK_BRIDGE.todayIso(0), value: parseFloat(o.value) || 0 });
+          this.closeSheet(true);
+          this.commit("KI-Daten importiert");
+        } catch (e) { this.toast("Ungültiges JSON."); }
+      },
+
+      exportBackup: function () {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(this.state, null, 2)], { type: "application/json" }));
+        a.download = "REMK_v41_5_HUB_Backup_" + REMK_BRIDGE.todayIso(0) + ".json";
+        a.click();
+        this.toast("Backup erstellt");
+      },
+
+      loadDemoHousehold: function () {
+        this.openConfirmSheet("Beispiel-Haushalt laden?", "Beispiel-Haushalt (Haus, Auto, Kalender, Finanzen) zum Ausprobieren laden? Deine 360°- und Study-Daten bleiben unberührt.", function () {
+          var curStart = (app.state && app.state.startPages) ? app.state.startPages : {};
+          var curTheme = (app.state && app.state.theme) || "dark";
+          app.state = REMK_BRIDGE.buildDemoState();
+          app.state.theme = curTheme;
+          app.state.startPages = Object.assign({ u_papa: "hub" }, curStart);
+          app.closeAllSheets(true);
+          app.closeModule();
+          app.commit("Beispiel-Haushalt geladen");
+        }, { confirmText: "Laden" });
+      },
+
+      resetDemo: function () {
+        this.openConfirmSheet("HUB zurücksetzen?", "Alle lokalen HUB-Einträge leeren? Deine RE:MK 360°- und Study-Daten bleiben vollständig erhalten.", function () {
+          app.state = REMK_BRIDGE.buildCleanState();
+          app.closeAllSheets(true);
+          app.closeModule();
+          app.commit("HUB zurückgesetzt");
+        }, { danger: true, confirmText: "Zurücksetzen" });
+      },
+
+      render: function () {
+        this.renderHeader();
+        var sc = document.getElementById("mod-scroll");
+        var prevScroll = (this.activeModule && sc) ? sc.scrollTop : 0;
+        if (!this.activeModule) {
+          document.getElementById("hub-main").innerHTML = this.renderHub();
+        } else {
+          this.renderActiveModule();
+          if (sc) sc.scrollTop = prevScroll;
+        }
+        if (window.REMK_WHEEL) REMK_WHEEL.updateOrbVisual();
+      }
+    };
+
+    window.REMK_APP = app;
+    window.onNativeWidgetStartDaily = function () {
+      if (window.REMK_BUS) REMK_BUS.routeNativeWidgetStudy();
+      else app.launchSubApp("study");
+    };
+    window.onNativeWidget360Route = function (widgetMode, sportSubMode) {
+      if (window.REMK_BUS) REMK_BUS.routeNativeWidget360(widgetMode, sportSubMode);
+      else app.launchSubApp("360");
+    };
+    window.onNativeWidgetRoute = function (target) {
+      app.consumeNativeWidgetActions();
+      app._widgetNavigated = true;
+      if (target === "aufgaben" || target === "kalender" || target === "lager" || target === "finanzen" || target === "haus" || target === "medien") {
+        app.openModule(target);
+      } else if (target === "360" || target === "study") {
+        app.launchSubApp(target);
+      } else if (target === "quick_note") {
+        app.openModule("aufgaben");
+        REMK_MOD_AUFGABEN.openForm();
+      }
+    };
+    window.onNativeWidgetActionSync = function () {
+      app.consumeNativeWidgetActions();
+      app.syncNativeWidgets();
+    };
+    window.__remkCallInSubApp = function (targetKey, fnName, args) {
+      var w = app.getSubAppWindow(targetKey);
+      if (w && typeof w[fnName] === "function") {
+        w[fnName].apply(w, args || []);
+        return true;
+      }
+      return false;
+    };
+    window.addEventListener("DOMContentLoaded", function () { app.init(); });
+  })();
+  </script>
+</body>
+</html>
