@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Datenschutzerklärung, Impressum &amp; Beta-Hinweise – RE:MK (v41.1)</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#090d14; color:#e2e8f0; line-height:1.68; max-width:860px; margin:0 auto; padding:28px 18px 64px; }
+    h1, h2, h3 { color:#f8fafc; }
+    h1 { font-size:1.6rem; border-bottom:1px solid rgba(56,189,248,0.28); padding-bottom:10px; }
+    h2 { font-size:1.12rem; margin-top:28px; color:#38bdf8; }
+    a { color:#ff6b1a; }
+    ul { padding-left:20px; }
+    li { margin-bottom:6px; }
+    .box { background:#111824; border:1px solid rgba(148,163,184,0.22); border-radius:12px; padding:16px 18px; margin:16px 0; }
+    .warn { background:rgba(255,94,0,0.10); border:1px solid rgba(255,94,0,0.35); border-radius:12px; padding:14px 16px; margin:16px 0; }
+    .meta { font-size:0.84rem; color:#94a3b8; margin-top:28px; border-top:1px solid rgba(148,163,184,0.18); padding-top:14px; }
+  </style>
+</head>
+<body>
+  <h1>Impressum, Datenschutzerklärung &amp; Beta-Hinweise — RE:MK</h1>
+
+  <div class="box">
+    <strong>Anbieter &amp; Verantwortlicher (§ 5 DDG / Art. 4 Nr. 7 DSGVO / § 18 Abs. 2 MStV):</strong><br>
+    <strong>Jochen Rube</strong> (RE:MK Coaching &amp; Training)<br>
+    Claude-Monet-Straße 28, 74653 Künzelsau, Deutschland<br>
+    E-Mail: <a href="mailto:jochen.rube@remk.eu">jochen.rube@remk.eu</a> · Tel.: 015151 / 351242<br>
+    <em>Status: Öffentliche / geschlossene, unentgeltliche Beta-Testphase (RE:MK Modularsystem v41.1).</em>
+  </div>
+
+  <h2>1. Geltungsbereich &amp; Offline-First-Prinzip</h2>
+  <p>Diese Datenschutzerklärung gilt für die modulare Web-App (PWA) und Android-App <strong>RE:MK</strong> einschließlich der Bereiche <strong>RE:MK 360°</strong> (Training, Ernährung, Ausdauer), <strong>RE:MK Study</strong> (Lernkarten &amp; Kurse) sowie des <strong>RE:MK Modular HUB</strong> (Aufgaben, Kalender, Einkauf/Vorrat, Objekte/DMS, Zählerstände, Verleih, Finanzen, Notfallkarte und Familien-Alben).</p>
+  <p>RE:MK arbeitet nach dem Prinzip <strong>Offline-First</strong>: Sämtliche von dir eingegebenen Daten sowie lokal hinzugefügte Bilder/Dokumente werden standardmäßig ausschließlich lokal auf deinem Endgerät im Browser- bzw. App-Speicher (<code>localStorage</code> und <code>IndexedDB</code>; Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG, da technisch für die gewünschte Speicherfunktion erforderlich) abgelegt. Ohne aktive Anmeldung bei einer Cloud-Funktion verlassen diese Daten dein Endgerät nicht.</p>
+
+  <div class="warn">
+    <strong>Wichtiger Hinweis zur Datensicherung (insbesondere iOS Safari &amp; Beta-Betrieb):</strong><br>
+    Wenn du RE:MK rein lokal ohne Cloud-Sync nutzt, kann das Löschen von Browser-Daten oder eine automatische Speicherbereinigung durch das Betriebssystem (z. B. Safari unter iOS nach längerer Inaktivität) zu lokalem Datenverlust führen. Nutze regelmäßig die Funktion <strong>Konto → Backup (.json)</strong> oder aktiviere den optionalen EU-Cloud-Sync.
+  </div>
+
+  <h2>2. Web-Hosting über Cloudflare Pages</h2>
+  <p>Die Web-App wird über <strong>Cloudflare Pages</strong> (Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA / EU-Vertretung Cloudflare Germany GmbH) ausgeliefert. Beim Aufruf der Seite verarbeitet Cloudflare technisch notwendige Verbindungsdaten (IP-Adresse, Zeitstempel, abgerufene Datei, Browser-Typ) zur sicheren, TLS-verschlüsselten Auslieferung und Abwehr von Angriffen (Art. 6 Abs. 1 lit. f DSGVO). Für etwaige Drittlandübermittlungen stützt sich Cloudflare auf das EU-US Data Privacy Framework (DPF) sowie EU-Standardvertragsklauseln.</p>
+
+  <h2>3. Optionaler EU-Cloud-Sync über Supabase (Rechenzentrum Frankfurt)</h2>
+  <p>Nur wenn du dich aktiv in der App unter <strong>EU-Cloud-Sync (Supabase)</strong> registrierst bzw. anmeldest und einem Haushalt beitrittst oder einen Haushalt anlegst, werden deine synchronisierten App-Daten sowie deine E-Mail-Adresse (zur Authentifizierung) bei <strong>Supabase</strong> ausschließlich in der Region <strong>Central EU (Frankfurt, Deutschland)</strong> gespeichert (Art. 6 Abs. 1 lit. b und lit. a DSGVO).</p>
+  <ul>
+    <li><strong>Mandanten- &amp; Rollentrennung (Row Level Security):</strong> Jeder Haushalt ist datenbankseitig strikt isoliert. Innerhalb eines Haushalts werden Daten in getrennte Sicherheitsstufen aufgeteilt (<code>family</code> für alle Mitglieder, <code>parents</code> ausschließlich für Admin/Eltern inkl. Finanzdaten, <code>private</code> ausschließlich für den jeweiligen Account).</li>
+    <li><strong>Beta-Feedback:</strong> Wenn du aktiv über die Funktion „Beta-Feedback melden“ eine Nachricht sendest, werden dein Text, das gewählte Modul, die App-Version und deine Nutzer-ID zur Fehlerbehebung gespeichert.</li>
+    <li><strong>Abmeldung &amp; Löschung:</strong> Du kannst dich jederzeit abmelden oder die vollständige Löschung deines Cloud-Kontos und deiner Haushaltsdaten per E-Mail an <a href="mailto:jochen.rube@remk.eu">jochen.rube@remk.eu</a> verlangen.</li>
+  </ul>
+
+  <h2>4. Optionaler Legacy-Sync &amp; externe Dienste</h2>
+  <ul>
+    <li><strong>Bestehende RE:MK 360° Lizenz-/Watch-/Haushalts-Sync-Schnittstelle (Google Apps Script):</strong> Sofern du im Bereich RE:MK 360° aktiv einen Beta-Key, Watch-Sync, Haushalts- oder Squad-Code oder in den erweiterten Einstellungen eine eigene Google-Apps-Script-URL nutzt, erfolgt die Verarbeitung zweckgebunden über Google Workspace / Google Apps Script (Google Ireland Ltd. / Google LLC, DPF-zertifiziert).</li>
+    <li><strong>Optionale Drittabrufe auf Nutzeraktion:</strong> Funktionen wie Barcode-Suche (OpenFoodFacts), externe YouTube-/Shop-/Google-Drive-Links oder eigene KI-Prompts werden erst nach deinem aktiven Klick aufgerufen.</li>
+  </ul>
+
+  <h2>5. Besondere Datenkategorien (Gesundheit, Fitness, Finanzen &amp; Gerätezugriffe)</h2>
+  <p>Im Bereich <strong>RE:MK 360°</strong> kannst du freiwillig Körper-, Trainings-, Ernährungs- oder Gesundheitsdaten (Art. 9 DSGVO) erfassen sowie in der Android-App optional <strong>Android Health Connect</strong> (Schritte, Trainingseinheiten, Herzfrequenz, Distanz, Höhenmeter, Etagen, Kalorien, Routen), GPS, Kamera (Barcode-/Dokument-Scan) oder Mikrofon freigeben. Diese Verarbeitung erfolgt ausschließlich auf Grundlage deiner ausdrücklichen Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) und niemals zu Werbe- oder Tracking-Zwecken. Eine Weitergabe an Werbenetzwerke findet nicht statt; es werden keine Werbe-Cookies gesetzt.</p>
+
+  <h2>6. Haftungsausschluss (Gesundheit, Finanzen &amp; Beta-Software)</h2>
+  <ul>
+    <li><strong>Kein Medizinprodukt:</strong> RE:MK 360° ist kein Medizinprodukt im Sinne der EU-MDR und ersetzt keine ärztliche, physiotherapeutische oder ernährungsmedizinische Diagnose oder Behandlung. Bei Vorerkrankungen, Schwangerschaft oder Schmerzen ist vor dem Training ärztlicher Rat einzuholen.</li>
+    <li><strong>Keine Finanz-, Steuer- oder Rechtsberatung:</strong> Auswertungen, Budgets, Zähler-Hochrechnungen und Vertrags-Fristen im Modular HUB dienen ausschließlich der privaten Übersicht. Für die Einhaltung realer Kündigungsfristen oder steuerlicher Nachweise bist du selbst verantwortlich.</li>
+    <li><strong>Markenhinweis:</strong> Genannte Drittmarken (z. B. Android, Apple, Google, Health Connect, Cloudflare, Supabase, YouTube) sind Eigentum der jeweiligen Rechteinhaber und stehen in keiner gesellschaftsrechtlichen Verbindung zu RE:MK.</li>
+  </ul>
+
+  <h2>7. Deine Rechte nach der DSGVO</h2>
+  <p>Du hast jederzeit das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20, inkl. direktem JSON-Export in der App) sowie Widerruf erteilter Einwilligungen (Art. 7 Abs. 3 DSGVO) per E-Mail an <a href="mailto:jochen.rube@remk.eu">jochen.rube@remk.eu</a>.</p>
+  <p>Zudem besteht ein Beschwerderecht bei der zuständigen Datenschutz-Aufsichtsbehörde: <strong>Der Landesbeauftragte für den Datenschutz und die Informationsfreiheit Baden-Württemberg (LfDI BW)</strong>, Lautenschlagerstraße 20, 70173 Stuttgart.</p>
+
+  <div class="meta">Stand: Dezember 2026 · RE:MK Modularsystem v41.1 Beta</div>
+<section style="margin-top:14px;"><h3>Personen-, Schul- &amp; Wettkampf-Akte sowie Wear OS Watch-Sync (v41.4)</h3><p>Die optionale Personen-Akte speichert schulische, sportliche oder persönliche Notizen getrennt von Finanzdaten in geschützten Supabase-Tabellen (EU-Frankfurt, Row Level Security). Erwachsenen-Akten sind standardmäßig auf <strong>Privat</strong> gestellt und werden nur nach ausdrücklicher Freigabe geteilt. Die Wear OS Watch authentifiziert sich ausschließlich über einen kurzlebigen 6-stelligen Kopplungscode und ein gehashtes Geräte-Token an der Edge Function <code>watch-sync</code>. Technische Telemetrie-Logs enthalten keinerlei Gesundheits- oder Trainingsgewichtsdaten. Die Notfallkarte und alle Gesundheits-/Trainingsfunktionen sind kein Medizinprodukt und ersetzen keine ärztliche Beratung.</p></section>
+<section style="margin-top:14px;"><h3>Echtzeit-Push-Benachrichtigungen (Firebase Cloud Messaging, v41.8)</h3><p>Für optionale Echtzeit-Benachrichtigungen bei neuen Aufgaben, Rückmeldungen und Erinnerungen (Stupsern) nutzt die Android-App Firebase Cloud Messaging (Google Ireland Limited). Hierzu wird ein zufälliges Geräte-Token in deinem EU-Supabase-Projekt (Frankfurt) gespeichert. Private Einträge werden aus Datenschutzgründen ausschließlich neutral ohne Inhaltstext („Neue Erinnerung in deinem privaten Bereich“) zugestellt. Du kannst Benachrichtigungen jederzeit in den Android-App-Einstellungen deaktivieren.</p></section>
+<section style="margin-top:14px;"><h3>Optionale KI-Sprachsteuerung (On-Device STT &amp; Google Gemini, v41.9)</h3><p>Die optionale Sprachsteuerung wandelt Sprache zunächst lokal auf dem Android-Gerät (On-Device SpeechRecognizer) in reinen Text um; es werden keine Audiodateien an RE:MK übertragen. Erst nach ausdrücklicher Einwilligung (Opt-in im Sprach-Assistenten) wird der erkannte kurze Textbefehl gemeinsam mit den Vornamen und Objektnamen deines Haushalts über eine geschützte EU-Supabase Edge Function (Frankfurt) an die Google Gemini API übermittelt, um eine bearbeitbare Vorschaukarte zu erzeugen. Es werden niemals Einträge ohne deine manuelle Bestätigung gespeichert. Du kannst jederzeit per 1-Tap auf den reinen Offline-Lokalmodus wechseln.</p></section>
+</body>
+</html>

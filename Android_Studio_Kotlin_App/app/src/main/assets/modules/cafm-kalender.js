@@ -1,0 +1,998 @@
+/* ============================================================================
+   RE:MK Modul: Kalender v2 (v42.5)
+   - Standard-Ansicht "Agenda" (Heute, Morgen, Diese Woche, Nächste Woche, Später) + Monat + Fristen
+   - Termin-RSVP für 1 oder mehrere Personen (Zusagen / Vielleicht / Absagen + Grund)
+   - Volle Bearbeitbarkeit für RE:MK-Termine & schreibbare Handy-Kalender-Termine
+   - Echte Android-Kalender-Quellenwahl, Originalfarben, Endzeiten & Mehrtages-Spannen
+   - Fester Schichtplan-Anker (verschiebt sich nachts nicht mehr!)
+   - Automatische Einblendung persönlicher Reminder & Countdowns
+   ============================================================================ */
+(function (global) {
+  "use strict";
+
+  var viewMode = "agenda";         // agenda | month | deadlines
+  var sourceFilter = "all";        // all | family | device | school | rsvp
+  var filterPerson = "all";
+  var hideRoutines = false;
+  var selectedDate = global.REMK_BRIDGE ? global.REMK_BRIDGE.todayIso(0) : "";
+  var monthOffset = 0;
+  var deadlineHorizon = 90;
+  var _nativeSyncBusy = false;
+
+  var WD_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+  var MON_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function parseIsoDate(iso) {
+    var s = String(iso || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    return new Date(s + "T12:00:00");
+  }
+
+  function diffDays(isoA, isoB) {
+    var a = parseIsoDate(isoA), b = parseIsoDate(isoB);
+    if (!a || !b) return 0;
+    return Math.round((a.getTime() - b.getTime()) / 86400000);
+  }
+
+  function addDaysToIso(iso, deltaDays) {
+    var d = parseIsoDate(iso) || new Date();
+    d.setDate(d.getDate() + deltaDays);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function formatDateDe(iso) {
+    var d = parseIsoDate(iso);
+    if (!d) return String(iso || "");
+    return WD_SHORT[d.getDay()] + ", " + d.getDate() + ". " + MON_SHORT[d.getMonth()];
+  }
+
+  function formatDateDeFull(iso) {
+    var d = parseIsoDate(iso);
+    if (!d) return String(iso || "");
+    return WD_SHORT[d.getDay()] + ", " + d.getDate() + ". " + MON_SHORT[d.getMonth()] + " " + d.getFullYear();
+  }
+
+  function formatDateSpan(ev) {
+    if (!ev || !ev.endDate || ev.endDate <= ev.date) return "";
+    var span = diffDays(ev.endDate, ev.date) + 1;
+    return formatDateDe(ev.date) + " – " + formatDateDe(ev.endDate) + " · " + span + " Tage";
+  }
+
+  // Korrekter Schichtplan mit festem Ankerdatum (bleibt dauerhaft am richtigen Datum!)
+  function getShiftForIso(state, isoDate) {
+    var members = (state && state.members) || [];
+    var admin = members.find(function (m) { return m && Array.isArray(m.shiftPattern) && m.shiftPattern.length > 0; });
+    if (!admin) return null;
+    var anchor = admin.shiftAnchorDate || "2026-01-05"; // Fester Montag als deterministischer Anker
+    var delta = diffDays(isoDate, anchor);
+    var len = admin.shiftPattern.length;
+    var idx = ((delta % len) + len) % len;
+    var code = admin.shiftPattern[idx];
+    var map = {
+      "F": { label: "Frühschicht", short: "F", cls: "shift-f" },
+      "S": { label: "Spätschicht", short: "S", cls: "shift-s" },
+      "N": { label: "Nachtschicht", short: "N", cls: "shift-n" },
+      "Frei": { label: "Frei", short: "Frei", cls: "shift-free" }
+    };
+    return map[code] || { label: String(code), short: String(code), cls: "shift-free" };
+  }
+
+  function shiftBadgeHtml(state, isoDate, fullLabel) {
+    var sh = getShiftForIso(state, isoDate);
+    if (!sh) return "";
+    return '<span class="cal-shift-pill ' + sh.cls + '">' + (fullLabel ? sh.label : sh.short) + '</span>';
+  }
+
+  function getEventRsvpSummary(app, ev) {
+    var invited = Array.isArray(ev.personIds) ? ev.personIds.filter(Boolean) : [];
+    var rsvp = (ev && ev.rsvp && typeof ev.rsvp === "object") ? ev.rsvp : {};
+    var u = app.getActiveUser();
+    var accepted = 0, declined = 0, maybe = 0, pending = 0;
+    invited.forEach(function (pid) {
+      var st = rsvp[pid] && rsvp[pid].status;
+      if (st === "accepted") accepted++;
+      else if (st === "declined") declined++;
+      else if (st === "maybe") maybe++;
+      else pending++;
+    });
+    var myStatus = (u && rsvp[u.id] && rsvp[u.id].status) || "";
+    var isInvited = !!(u && invited.indexOf(u.id) >= 0);
+    var needsMyReply = !!(ev.requiresRsvp && isInvited && !myStatus && ev.createdBy !== u.id);
+    var hasAnyRsvp = !!ev.requiresRsvp || Object.keys(rsvp).length > 0;
+    return {
+      total: invited.length, accepted: accepted, declined: declined, maybe: maybe, pending: pending,
+      myStatus: myStatus, isInvited: isInvited, needsMyReply: needsMyReply, hasAnyRsvp: hasAnyRsvp
+    };
+  }
+
+  function getFilteredEvents(app) {
+    var s = app.state, u = app.getActiveUser(), B = global.REMK_BRIDGE;
+    return (s.kalender || []).filter(function (ev) {
+      if (!ev || !ev.date) return false;
+      if (!B.canUserSee(u, ev.visibility, ev.personIds, ev.createdBy)) return false;
+      if (hideRoutines && ev.isRoutine) return false;
+      if (filterPerson !== "all" && (!ev.personIds || ev.personIds.indexOf(filterPerson) < 0)) return false;
+      if (sourceFilter === "device" && ev.source !== "device") return false;
+      if (sourceFilter === "family" && ev.source === "device") return false;
+      if (sourceFilter === "school") {
+        var catLow = String((ev.category || "") + " " + (ev.title || "")).toLowerCase();
+        if (!/schul|arbeit|klausur|prüfung|pruefung|kita|eltern|stud/.test(catLow)) return false;
+      }
+      if (sourceFilter === "rsvp") {
+        var rs = getEventRsvpSummary(app, ev);
+        if (!rs.hasAnyRsvp && !rs.needsMyReply) return false;
+      }
+      return true;
+    });
+  }
+
+  function getVisibleReminders(app) {
+    var s = app.state, u = app.getActiveUser(), B = global.REMK_BRIDGE;
+    return (s.personalReminders || []).filter(function (r) {
+      if (!r || r.done || !r.date) return false;
+      return B.canUserSee(u, r.visibility || "private", r.assignees || [], r.createdBy);
+    });
+  }
+
+  function resolveAccentColor(ev) {
+    if (ev.source === "device" && ev.calendarColor) return ev.calendarColor;
+    var cat = String(ev.category || "").toLowerCase();
+    if (/wart|cafm|tüv|prüf|sport/.test(cat)) return "#FF5E00";
+    if (/vertr|finanz|bank/.test(cat)) return "#10B981";
+    if (/schul|arbeit|prüfung|study/.test(cat)) return "#F59E0B";
+    if (/geburt|feier|oma|opa/.test(cat)) return "#8B5CF6";
+    return "#3B82F6";
+  }
+
+  function renderEventCard(app, ev) {
+    var esc = global.REMK_BRIDGE.esc;
+    var isDev = ev.source === "device";
+    var accent = resolveAccentColor(ev);
+    var spanTxt = formatDateSpan(ev);
+    var timeTxt = spanTxt
+      ? spanTxt
+      : (ev.time ? (ev.time + (ev.endTime ? ("–" + ev.endTime) : "")) : "Ganztägig");
+
+    var metaParts = [];
+    if (ev.location) metaParts.push(ev.location);
+    if (isDev) metaParts.push(ev.calendarName || "Handy-Kalender");
+    else metaParts.push(ev.category || "Familie");
+
+    var rs = getEventRsvpSummary(app, ev);
+    var rsvpPill = "";
+    if (rs.needsMyReply) {
+      rsvpPill = '<span class="cal-rsvp-pill open">Antwort offen</span>';
+    } else if (rs.hasAnyRsvp && rs.total > 0) {
+      var parts = [];
+      if (rs.accepted > 0) parts.push("✓ " + rs.accepted + "/" + rs.total);
+      if (rs.declined > 0) parts.push("✕ " + rs.declined);
+      if (rs.maybe > 0) parts.push("? " + rs.maybe);
+      var pillCls = rs.declined > 0 ? "declined" : (rs.accepted === rs.total ? "ok" : "pending");
+      rsvpPill = '<span class="cal-rsvp-pill ' + pillCls + '">' + (parts.join(" · ") || ("Offen " + rs.total)) + '</span>';
+    }
+
+    var descLine = ev.description ? '<div class="cal-card-note">' + esc(ev.description.slice(0, 90)) + '</div>' : '';
+
+    return (
+      '<div class="cal-v2-card" onclick="REMK_MOD_KALENDER.openDetail(\'' + ev.id + '\')">' +
+        '<span class="cal-v2-bar" style="background:' + accent + ';"></span>' +
+        '<div class="cal-v2-body">' +
+          '<div class="cal-v2-top">' +
+            '<span class="cal-v2-time">' + esc(timeTxt) + '</span>' +
+            rsvpPill +
+          '</div>' +
+          '<div class="cal-v2-title">' + esc(ev.title) + '</div>' +
+          '<div class="cal-v2-sub">' + esc(metaParts.join(" · ")) + '</div>' +
+          descLine +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderReminderCard(app, rem, todayIso) {
+    var esc = global.REMK_BRIDGE.esc;
+    var diff = diffDays(rem.date, todayIso);
+    var cdLbl = diff === 0 ? "Heute" : (diff === 1 ? "Morgen" : (diff > 1 ? ("in " + diff + " T.") : ("vor " + Math.abs(diff) + " T.")));
+    var firstNote = String(rem.notes || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean)[0] || "";
+    return (
+      '<div class="cal-v2-card" onclick="REMK_APP.openReminderForm(\'' + rem.id + '\')">' +
+        '<span class="cal-v2-bar" style="background:#FF5E00;"></span>' +
+        '<div class="cal-v2-body">' +
+          '<div class="cal-v2-top">' +
+            '<span class="cal-v2-time">' + esc(formatDateDe(rem.date) + (rem.time ? (" · " + rem.time) : "")) + '</span>' +
+            '<span class="cal-rsvp-pill open">Reminder · ' + esc(cdLbl) + '</span>' +
+          '</div>' +
+          '<div class="cal-v2-title">' + esc(rem.title) + '</div>' +
+          (firstNote ? '<div class="cal-v2-sub">' + esc(firstNote) + '</div>' : '') +
+          (rem.linkStudy ? '<div style="margin-top:6px;"><button type="button" class="cal-study-chip" onclick="event.stopPropagation();REMK_APP.launchSubApp(\'study\')">RE:MK Study ↗</button></div>' : '') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  // ---- ANSICHT 1: CHRONOLOGISCHE AGENDA (STANDARD) ----
+  function renderAgendaView(app, visEvs) {
+    var B = global.REMK_BRIDGE;
+    var today = B.todayIso(0);
+    var tomorrow = B.todayIso(1);
+    var in7 = B.todayIso(7);
+    var in14 = B.todayIso(14);
+
+    // Offene RSVP-Anfragen ganz oben hervorheben
+    var openInvites = visEvs.filter(function (ev) {
+      return ev.date >= today && getEventRsvpSummary(app, ev).needsMyReply;
+    });
+    var inviteBanner = openInvites.length
+      ? '<div class="cal-rsvp-banner" onclick="REMK_MOD_KALENDER.openDetail(\'' + openInvites[0].id + '\')">' +
+          '<div><div style="font-size:0.8rem;font-weight:800;">' + openInvites.length + ' Termin-Einladung' + (openInvites.length > 1 ? 'en' : '') + ' offen</div>' +
+          '<div style="font-size:0.74rem;color:var(--text-muted);">' + B.esc(openInvites[0].title) + ' · ' + formatDateDe(openInvites[0].date) + '</div></div>' +
+          '<span class="cal-rsvp-pill open">Antworten</span>' +
+        '</div>'
+      : '';
+
+    // Kombiniere Termine + Reminder (ab heute oder laufende Mehrtages-Termine)
+    var entries = [];
+    visEvs.forEach(function (ev) {
+      var effEnd = ev.endDate && ev.endDate > ev.date ? ev.endDate : ev.date;
+      if (effEnd < today) return;
+      var sortDate = ev.date < today ? today : ev.date;
+      entries.push({ kind: "event", date: sortDate, time: ev.time || "00:00", obj: ev });
+    });
+    if (sourceFilter === "all" || sourceFilter === "school") {
+      getVisibleReminders(app).forEach(function (rem) {
+        if (rem.date < today) return;
+        entries.push({ kind: "reminder", date: rem.date, time: rem.time || "08:00", obj: rem });
+      });
+    }
+    entries.sort(function (a, b) {
+      var dc = String(a.date).localeCompare(String(b.date));
+      return dc !== 0 ? dc : String(a.time).localeCompare(String(b.time));
+    });
+
+    // Gruppierung nach Zeitraum
+    var groups = [
+      { key: "today", title: "Heute · " + formatDateDe(today), shiftIso: today, items: [] },
+      { key: "tomorrow", title: "Morgen · " + formatDateDe(tomorrow), shiftIso: tomorrow, items: [] },
+      { key: "week", title: "Diese Woche", shiftIso: "", items: [] },
+      { key: "nextweek", title: "Nächste Woche", shiftIso: "", items: [] },
+      { key: "later", title: "Später", shiftIso: "", items: [] }
+    ];
+    entries.forEach(function (en) {
+      if (en.date === today) groups[0].items.push(en);
+      else if (en.date === tomorrow) groups[1].items.push(en);
+      else if (en.date <= in7) groups[2].items.push(en);
+      else if (en.date <= in14) groups[3].items.push(en);
+      else groups[4].items.push(en);
+    });
+
+    var html = inviteBanner;
+    var renderedAny = false;
+    groups.forEach(function (g) {
+      if (!g.items.length && g.key !== "today") return;
+      renderedAny = true;
+      var shiftHtml = g.shiftIso ? shiftBadgeHtml(app.state, g.shiftIso, true) : "";
+      html += '<div class="cal-grp-head"><span>' + g.title + '</span>' + shiftHtml + '</div>';
+      if (!g.items.length) {
+        html += '<div class="cal-v2-empty">Heute keine Termine — tippe oben auf <strong>+ Neu</strong>.</div>';
+      } else {
+        html += g.items.map(function (en) {
+          if (en.kind === "reminder") return renderReminderCard(app, en.obj, today);
+          // Bei Gruppen > Morgen Datum vor die Uhrzeit stellen
+          var ev = en.obj;
+          if (g.key !== "today" && g.key !== "tomorrow") {
+            var clone = Object.assign({}, ev);
+            if (!clone.endDate) clone.time = formatDateDe(ev.date) + (ev.time ? (" · " + ev.time) : "");
+            return renderEventCard(app, clone);
+          }
+          return renderEventCard(app, ev);
+        }).join("");
+      }
+    });
+
+    if (!renderedAny) {
+      html += '<div class="cal-v2-empty">Keine anstehenden Termine gefunden.</div>';
+    }
+    return html;
+  }
+
+  // ---- ANSICHT 2: MONATSRASTER + TAGES-DETAILS ----
+  function buildDotMap(app, visEvs) {
+    var map = {};
+    function addDot(iso, col) {
+      if (!iso) return;
+      var k = String(iso).slice(0, 10);
+      if (!map[k]) map[k] = [];
+      if (map[k].indexOf(col) < 0 && map[k].length < 3) map[k].push(col);
+    }
+    visEvs.forEach(function (ev) {
+      var col = resolveAccentColor(ev);
+      addDot(ev.date, col);
+      if (ev.endDate && ev.endDate > ev.date) {
+        var span = Math.min(14, diffDays(ev.endDate, ev.date));
+        for (var d = 1; d <= span; d++) addDot(addDaysToIso(ev.date, d), col);
+      }
+    });
+    getVisibleReminders(app).forEach(function (r) { addDot(r.date, "#FF5E00"); });
+    return map;
+  }
+
+  function renderMonthView(app, visEvs) {
+    var B = global.REMK_BRIDGE, esc = B.esc;
+    var now = new Date();
+    var base = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    var year = base.getFullYear(), month = base.getMonth();
+    var monthLabel = base.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+    var firstWeekday = (base.getDay() + 6) % 7;
+    var daysInMonth = new Date(year, month + 1, 0).getDate();
+    var todayIso = B.todayIso(0);
+    var dots = buildDotMap(app, visEvs);
+
+    var cells = "";
+    for (var b = 0; b < firstWeekday; b++) cells += '<div class="cal-cell empty"></div>';
+    for (var day = 1; day <= daysInMonth; day++) {
+      var iso = year + "-" + pad2(month + 1) + "-" + pad2(day);
+      var dDots = (dots[iso] || []).map(function (c) {
+        return '<span class="cal-dot" style="background:' + c + '"></span>';
+      }).join("");
+      var cls = "cal-cell" + (iso === selectedDate ? " selected" : "") + (iso === todayIso ? " today" : "");
+      cells += '<button type="button" class="' + cls + '" onclick="REMK_MOD_KALENDER.selectDate(\'' + iso + '\')"><span>' + day + '</span><div class="cal-dots">' + dDots + '</div></button>';
+    }
+
+    var dayEvents = visEvs.filter(function (ev) {
+      if (ev.date === selectedDate) return true;
+      return !!(ev.endDate && ev.date <= selectedDate && ev.endDate >= selectedDate);
+    }).sort(function (a, b) { return String(a.time || "").localeCompare(String(b.time || "")); });
+    var dayRems = getVisibleReminders(app).filter(function (r) { return r.date === selectedDate; });
+
+    var dayCards = dayEvents.map(function (ev) { return renderEventCard(app, ev); }).join("") +
+      dayRems.map(function (r) { return renderReminderCard(app, r, todayIso); }).join("");
+
+    return (
+      '<div class="calm-card cal-month-card">' +
+        '<div class="cal-month-nav">' +
+          '<button type="button" class="btn sm" onclick="REMK_MOD_KALENDER.shiftMonth(-1)">‹</button>' +
+          '<strong>' + esc(monthLabel) + '</strong>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<button type="button" class="btn sm" onclick="REMK_MOD_KALENDER.jumpToday()">Heute</button>' +
+            '<button type="button" class="btn sm" onclick="REMK_MOD_KALENDER.shiftMonth(1)">›</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="cal-weekdays"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>' +
+        '<div class="cal-grid">' + cells + '</div>' +
+      '</div>' +
+      '<div class="cal-grp-head"><span>' + formatDateDeFull(selectedDate) + '</span>' + shiftBadgeHtml(app.state, selectedDate, true) + '</div>' +
+      (dayCards || '<div class="cal-v2-empty">Keine Einträge am ' + formatDateDe(selectedDate) + '.</div>')
+    );
+  }
+
+  // ---- ANSICHT 3: FRISTENRADAR ----
+  function renderDeadlines(app) {
+    var B = global.REMK_BRIDGE, esc = B.esc, u = app.getActiveUser();
+    var today = B.todayIso(0);
+    var items = [];
+    function pushItem(dateIso, title, sub, col, fn) {
+      if (!dateIso || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      var diff = diffDays(dateIso, today);
+      if (diff < -14 || diff > deadlineHorizon) return;
+      items.push({ date: dateIso, diff: diff, title: title, sub: sub, col: col, fn: fn });
+    }
+    getVisibleReminders(app).forEach(function (r) {
+      pushItem(r.date, r.title, "Persönlicher Reminder", "#FF5E00", "REMK_APP.openReminderForm(\'" + r.id + "\')");
+    });
+    (app.state.aufgaben || []).forEach(function (t) {
+      if (t && t.status !== "done" && t.status !== "missed" && t.dueAt && B.canUserSee(u, t.visibility, t.assignees, t.createdBy)) {
+        pushItem(t.dueAt, t.title, "Aufgabe", "#FF5E00", "REMK_MOD_AUFGABEN.openDetail(\'" + t.id + "\')");
+      }
+    });
+    if (u.role === "admin" || u.role === "parent") {
+      ((app.state.finanzen && app.state.finanzen.vertraege) || []).forEach(function (v) {
+        pushItem(v.cancelDeadline, "Kündigungsfrist: " + v.title, (v.monthlyEur || 0) + " €/Monat", "#10B981", "REMK_MOD_FINANZEN.openContractForm(\'" + v.id + "\')");
+      });
+      (app.state.objekte || []).forEach(function (o) {
+        if (o.warrantyUntil) pushItem(o.warrantyUntil, "Garantie: " + o.name, "Objekt-Akte", "#3B82F6", "REMK_MOD_OBJEKTE.openDetail(\'" + o.id + "\')");
+      });
+    }
+    items.sort(function (a, b) { return a.diff - b.diff; });
+    var horizonBar = '<div class="h-strip" style="margin-bottom:10px;">' + [30, 90, 365].map(function (d) {
+      return '<button type="button" class="pill-btn ' + (deadlineHorizon === d ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setHorizon(' + d + ')">Nächste ' + d + ' T.</button>';
+    }).join("") + '</div>';
+    var rows = items.map(function (it) {
+      var lbl = it.diff < 0 ? ("Überfällig (" + Math.abs(it.diff) + " T.)") : (it.diff === 0 ? "Heute" : ("in " + it.diff + " T."));
+      return '<div class="cal-v2-card" onclick="' + it.fn + '">' +
+        '<span class="cal-v2-bar" style="background:' + it.col + ';"></span>' +
+        '<div class="cal-v2-body">' +
+          '<div class="cal-v2-top"><span class="cal-v2-time">' + formatDateDeFull(it.date) + '</span><span class="cal-rsvp-pill ' + (it.diff <= 7 ? "open" : "pending") + '">' + lbl + '</span></div>' +
+          '<div class="cal-v2-title">' + esc(it.title) + '</div>' +
+          '<div class="cal-v2-sub">' + esc(it.sub) + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join("");
+    return horizonBar + (rows || '<div class="cal-v2-empty">Keine Fristen in den nächsten ' + deadlineHorizon + ' Tagen.</div>');
+  }
+
+  // ---- HAUPT-RENDER ----
+  function render(app) {
+    var visEvs = getFilteredEvents(app);
+    var headControls =
+      '<div class="cal-top-bar">' +
+        '<div class="cal-seg-3">' +
+          '<button type="button" class="' + (viewMode === "agenda" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setView(\'agenda\')">Agenda</button>' +
+          '<button type="button" class="' + (viewMode === "month" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setView(\'month\')">Monat</button>' +
+          '<button type="button" class="' + (viewMode === "deadlines" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setView(\'deadlines\')">Fristen</button>' +
+        '</div>' +
+        '<button type="button" class="cal-gear-btn" onclick="REMK_MOD_KALENDER.openSyncSheet()" title="Kalender-Quellen & Schichtplan">⚙</button>' +
+        '<button type="button" class="cal-new-btn" onclick="REMK_MOD_KALENDER.openForm()">+ Neu</button>' +
+      '</div>';
+
+    if (viewMode === "deadlines") {
+      return headControls + renderDeadlines(app);
+    }
+
+    var filterBar =
+      '<div class="h-strip" style="margin-bottom:10px;">' +
+        '<button type="button" class="pill-btn ' + (sourceFilter === "all" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setSource(\'all\')">Alle</button>' +
+        '<button type="button" class="pill-btn ' + (sourceFilter === "family" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setSource(\'family\')">Familie</button>' +
+        '<button type="button" class="pill-btn ' + (sourceFilter === "device" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setSource(\'device\')">Handy-Sync</button>' +
+        '<button type="button" class="pill-btn ' + (sourceFilter === "school" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setSource(\'school\')">Schule</button>' +
+        '<button type="button" class="pill-btn ' + (sourceFilter === "rsvp" ? "active" : "") + '" onclick="REMK_MOD_KALENDER.setSource(\'rsvp\')">Einladungen</button>' +
+      '</div>';
+
+    var body = viewMode === "month" ? renderMonthView(app, visEvs) : renderAgendaView(app, visEvs);
+    return headControls + filterBar + body;
+  }
+
+  // ---- TERMIN-DETAIL MIT MEHRPERSONEN-RSVP & SCHNELL-VERSCHIEBEN ----
+  function openDetail(id, replace) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE, esc = B.esc;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (!ev) return;
+    var u = app.getActiveUser();
+    var isDev = ev.source === "device";
+    var canEdit = !isDev || !!ev.writable;
+    var invited = Array.isArray(ev.personIds) ? ev.personIds : [];
+    var rsvp = (ev.rsvp && typeof ev.rsvp === "object") ? ev.rsvp : {};
+    var myResp = rsvp[u.id] || {};
+    var spanTxt = formatDateSpan(ev);
+    var dateLine = spanTxt ? spanTxt : (formatDateDeFull(ev.date) + " · " + (ev.time ? (ev.time + (ev.endTime ? "–" + ev.endTime : "")) : "Ganztägig"));
+
+    // RSVP-Block (für 1 oder mehrere Personen — inkl. Großeltern/Mutter!)
+    var rsvpBlock = "";
+    if (!isDev && (ev.requiresRsvp || invited.length > 0)) {
+      var participantRows = invited.map(function (pid) {
+        var m = (app.state.members || []).find(function (x) { return x.id === pid; });
+        var name = m ? m.name : "Mitglied";
+        var st = rsvp[pid] || {};
+        var stBadge = st.status === "accepted"
+          ? '<span class="cal-rsvp-pill ok">✓ Zugesagt</span>'
+          : (st.status === "declined"
+              ? '<span class="cal-rsvp-pill declined">✕ Abgesagt</span>'
+              : (st.status === "maybe"
+                  ? '<span class="cal-rsvp-pill open">? Vielleicht</span>'
+                  : '<span class="cal-rsvp-pill pending">Offen</span>'));
+        return '<div class="cal-rsvp-row">' +
+          '<div style="min-width:0;"><div style="font-size:0.82rem;font-weight:700;">' + esc(name) + '</div>' +
+          (st.note ? '<div style="font-size:0.74rem;color:var(--text-muted);">„' + esc(st.note) + '“</div>' : '') + '</div>' +
+          stBadge +
+        '</div>';
+      }).join("");
+
+      var myReplyUi =
+        '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">' +
+          '<div style="font-size:0.74rem;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Deine Rückmeldung (' + esc(u.name) + '):</div>' +
+          '<input class="input" id="f_rsvp_note" value="' + esc(myResp.note || "") + '" placeholder="Optionaler Grund (z. B. Bin einkaufen, Komme 10 Min. später…)" style="margin-bottom:8px;">' +
+          '<div class="cal-rsvp-actions">' +
+            '<button type="button" class="btn sm ' + (myResp.status === "accepted" ? "emerald" : "") + '" onclick="REMK_MOD_KALENDER.respondRsvp(\'' + ev.id + '\',\'accepted\')">✓ Zusagen</button>' +
+            '<button type="button" class="btn sm ' + (myResp.status === "maybe" ? "cyan" : "") + '" onclick="REMK_MOD_KALENDER.respondRsvp(\'' + ev.id + '\',\'maybe\')">? Vielleicht</button>' +
+            '<button type="button" class="btn sm ' + (myResp.status === "declined" ? "danger" : "") + '" onclick="REMK_MOD_KALENDER.respondRsvp(\'' + ev.id + '\',\'declined\')">✕ Absagen</button>' +
+          '</div>' +
+        '</div>';
+
+      rsvpBlock =
+        '<div class="calm-card" style="padding:12px;margin-bottom:12px;">' +
+          '<div style="font-size:0.78rem;font-weight:800;margin-bottom:6px;">Teilnahme &amp; Zusagen (' + invited.length + ')</div>' +
+          (participantRows || '<div style="font-size:0.76rem;color:var(--text-muted);">Noch keine Teilnehmer gewählt.</div>') +
+          myReplyUi +
+        '</div>';
+    }
+
+    var comms = (ev.comments || []).map(function (c) {
+      return '<div style="padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:0.8rem;margin-bottom:6px;"><strong>' + esc(c.author) + ':</strong> ' + esc(c.text) + ' <span style="color:var(--text-muted);font-size:0.7rem;">(' + esc(c.ts) + ')</span></div>';
+    }).join("");
+
+    var body =
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
+        '<span class="tag orange">' + esc(dateLine) + '</span>' +
+        '<span class="tag">' + esc(isDev ? (ev.calendarName || "Handy-Kalender") : (ev.category || "Familie")) + '</span>' +
+        (!isDev ? '<span class="tag">' + B.labelOf("vis", ev.visibility) + '</span>' : '') +
+      '</div>' +
+      (ev.location ? '<div style="font-size:0.82rem;color:var(--text-2);margin-bottom:6px;"><strong>Ort:</strong> ' + esc(ev.location) + '</div>' : '') +
+      (ev.description ? '<div style="font-size:0.82rem;color:var(--text-2);margin-bottom:10px;white-space:pre-line;">' + esc(ev.description) + '</div>' : '') +
+      rsvpBlock +
+      (!isDev
+        ? '<div class="sec-title" style="margin-bottom:6px;">Absprachen am Termin</div>' +
+          (comms || '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:8px;">Noch keine Notizen.</div>') +
+          '<div style="display:flex;gap:6px;margin-bottom:10px;"><input class="input" id="f_ev_new_comm" placeholder="Notiz (z. B. Wer holt ab?)"><button type="button" class="btn primary sm" onclick="REMK_MOD_KALENDER.saveComment(\'' + ev.id + '\')">Senden</button></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
+            '<button type="button" class="pill-btn" onclick="REMK_MOD_KALENDER.quickMoveEvent(\'' + ev.id + '\',\'today\')">→ Heute</button>' +
+            '<button type="button" class="pill-btn" onclick="REMK_MOD_KALENDER.quickMoveEvent(\'' + ev.id + '\',\'plus1\')">→ +1 Tag</button>' +
+            '<button type="button" class="pill-btn" onclick="REMK_MOD_KALENDER.quickMoveEvent(\'' + ev.id + '\',\'plus7\')">→ +1 Woche</button>' +
+          '</div>'
+        : '') +
+      '<div class="action-bar">' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+          (canEdit ? '<button type="button" class="btn sm" onclick="REMK_MOD_KALENDER.openForm(\'' + ev.id + '\')">Bearbeiten</button>' : '<button type="button" class="btn sm cyan" onclick="REMK_MOD_KALENDER.copyDeviceToHub(\'' + ev.id + '\')">In RE:MK übernehmen</button>') +
+          (canEdit ? '<button type="button" class="btn sm danger" onclick="REMK_MOD_KALENDER.remove(\'' + ev.id + '\')">Löschen</button>' : '') +
+        '</div>' +
+        '<button type="button" class="btn sm cyan" onclick="REMK_MOD_KALENDER.exportIcs(\'' + ev.id + '\')">.ics</button>' +
+      '</div>';
+
+    app.openSheet(ev.title, body, { lockBackdrop: false, confirmDirty: false, replace: !!replace });
+  }
+
+  function respondRsvp(eventId, status) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === eventId; });
+    if (!ev) return;
+    var u = app.getActiveUser();
+    var noteEl = document.getElementById("f_rsvp_note");
+    var note = noteEl ? String(noteEl.value || "").trim() : "";
+    ev.rsvp = (ev.rsvp && typeof ev.rsvp === "object") ? ev.rsvp : {};
+    ev.personIds = Array.isArray(ev.personIds) ? ev.personIds : [];
+    if (ev.personIds.indexOf(u.id) < 0) ev.personIds.push(u.id);
+    ev.rsvp[u.id] = { status: status, note: note, updatedAt: B.nowIso(), name: u.name };
+
+    var stTxt = status === "accepted" ? "zugesagt" : (status === "declined" ? "abgesagt" : "vielleicht geantwortet");
+    app.commit("Termin " + stTxt);
+
+    // Optional Push an Ersteller / übrige Teilnehmer senden
+    if (B.isCloudConnected(app.state) && typeof B.sbSendTaskPush === "function") {
+      var targets = (ev.personIds || []).concat(ev.createdBy ? [ev.createdBy] : []).filter(function (pid) { return pid && pid !== u.id; });
+      var cloudIds = [];
+      targets.forEach(function (mid) {
+        var m = (app.state.members || []).find(function (x) { return x && x.id === mid && x.cloudUserId; });
+        if (m && cloudIds.indexOf(m.cloudUserId) < 0) cloudIds.push(m.cloudUserId);
+      });
+      if (cloudIds.length) {
+        B.sbSendTaskPush(app.state, {
+          eventType: "task_comment",
+          taskId: ev.id,
+          taskTitle: ev.title,
+          actorName: u.name,
+          commentText: u.name + " hat " + stTxt + (note ? (": " + note) : ""),
+          targetUserIds: cloudIds
+        }).catch(function () {});
+      }
+    }
+    openDetail(eventId, true);
+  }
+
+  function saveComment(id) {
+    var app = global.REMK_APP;
+    var inp = document.getElementById("f_ev_new_comm");
+    var txt = (inp && inp.value || "").trim();
+    if (!txt) return;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (!ev) return;
+    ev.comments = ev.comments || [];
+    ev.comments.push({ author: app.getActiveUser().name, text: txt, ts: new Date().toTimeString().slice(0, 5) });
+    app.commit("Notiz gespeichert");
+    openDetail(id, true);
+  }
+
+  function quickMoveEvent(id, mode) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (!ev || ev.source === "device") return;
+    var target = mode === "today" ? B.todayIso(0) : (mode === "plus1" ? addDaysToIso(ev.date, 1) : addDaysToIso(ev.date, 7));
+    if (ev.endDate && ev.endDate > ev.date) {
+      var span = diffDays(ev.endDate, ev.date);
+      ev.endDate = addDaysToIso(target, span);
+    }
+    ev.date = target;
+    selectedDate = target;
+    app.closeSheet(true);
+    app.commit("Termin verschoben auf " + formatDateDe(target));
+    if (app.state.syncConfig && app.state.syncConfig.calAutoSync) setTimeout(function () { syncNativeCalendar(true); }, 350);
+  }
+
+  function copyDeviceToHub(id) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (!ev) return;
+    var u = app.getActiveUser();
+    var copy = {
+      id: B.uid("ev"),
+      title: ev.title,
+      date: ev.date,
+      endDate: ev.endDate || "",
+      time: ev.time || "",
+      endTime: ev.endTime || "",
+      location: ev.location || "",
+      description: ev.description || "",
+      category: "Familie",
+      visibility: "family",
+      personIds: [u.id],
+      requiresRsvp: false,
+      rsvp: {},
+      createdBy: u.id,
+      comments: []
+    };
+    app.state.kalender.push(copy);
+    app.commit("Termin in RE:MK übernommen");
+    openForm(copy.id);
+  }
+
+  // ---- TERMIN ANLEGEN / BEARBEITEN (INKL. RSVP, ENDZEIT, ORT, MEHRTAGES-SPANNE & DEVICE-EDIT) ----
+  function openForm(editId, presetTime) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE, esc = B.esc;
+    var ev = editId ? (app.state.kalender || []).find(function (x) { return x.id === editId; }) : null;
+    var isDev = !!(ev && ev.source === "device");
+    var u = app.getActiveUser();
+    var pIds = ev ? (ev.personIds || []) : [u.id];
+
+    var pBoxes = (app.state.members || []).map(function (m) {
+      var roleHint = m.role === "grandparent" ? " (Großeltern)" : (m.role === "child" ? " (Kind)" : "");
+      return '<label class="pill-btn" style="cursor:pointer;"><input type="checkbox" name="ev_p" value="' + m.id + '" ' + (pIds.indexOf(m.id) >= 0 ? "checked" : "") + '><span class="dot" style="background:' + m.color + '"></span>' + esc(m.name + roleHint) + '</label>';
+    }).join("");
+
+    var hubFields = !isDev
+      ? '<div class="field"><label>Kategorie</label>' + B.renderTermPicker(app.state, "calCat", "f_ev_cat", ev ? (ev.category || "Familie") : "Familie", "z. B. Familie, Arzt, Schule, Sport") + '</div>' +
+        '<div class="field"><label>Teilnehmer / Eingeladene Personen (auch mehrere möglich)</label><div class="h-strip" style="margin-bottom:4px;">' + pBoxes + '</div></div>' +
+        '<div class="calm-card" style="padding:10px 12px;margin-bottom:10px;">' +
+          '<label class="chk-line"><input type="checkbox" id="f_ev_rsvp" ' + (!ev || ev.requiresRsvp ? "checked" : "") + '> <span><strong>Bestätigung anfragen (RSVP)</strong> — Eingeladene können zusagen oder mit Grund absagen</span></label>' +
+        '</div>' +
+        '<div class="field"><label>Sichtbarkeit</label><select id="f_ev_vis">' +
+          '<option value="family" ' + (!ev || ev.visibility === "family" ? "selected" : "") + '>Familie</option>' +
+          '<option value="extended" ' + (ev && ev.visibility === "extended" ? "selected" : "") + '>Großfamilie (inkl. Mutter / Oma &amp; Opa)</option>' +
+          '<option value="parents" ' + (ev && ev.visibility === "parents" ? "selected" : "") + '>Nur Eltern</option>' +
+          '<option value="private" ' + (ev && ev.visibility === "private" ? "selected" : "") + '>Nur ich (Privat)</option>' +
+        '</select></div>'
+      : '<div style="font-size:0.76rem;color:var(--text-muted);margin-bottom:10px;">Änderungen werden direkt in deinem Android-Kalender (' + esc(ev.calendarName || "Gerät") + ') gespeichert.</div>';
+
+    var body =
+      '<div class="field"><label>Titel</label><input class="input" id="f_ev_title" value="' + esc(ev ? ev.title : "") + '" placeholder="z. B. Kaffee mit Mama, Kinderarzt, Urlaub"></div>' +
+      '<div class="f-grid">' +
+        '<div class="field"><label>Start-Datum</label><input type="date" class="input" id="f_ev_date" value="' + esc(ev ? ev.date : selectedDate) + '"></div>' +
+        '<div class="field"><label>End-Datum (optional)</label><input type="date" class="input" id="f_ev_enddate" value="' + esc(ev && ev.endDate ? ev.endDate : "") + '"></div>' +
+      '</div>' +
+      '<div class="f-grid">' +
+        '<div class="field"><label>Startzeit (leer = Ganztägig)</label><input type="time" class="input" id="f_ev_time" value="' + esc(ev ? (ev.time || "") : (presetTime || "15:00")) + '"></div>' +
+        '<div class="field"><label>Endzeit (optional)</label><input type="time" class="input" id="f_ev_endtime" value="' + esc(ev && ev.endTime ? ev.endTime : "") + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>Ort (optional)</label><input class="input" id="f_ev_loc" value="' + esc(ev && ev.location ? ev.location : "") + '" placeholder="z. B. Praxis Dr. Weber, Zuhause"></div>' +
+      '<div class="field"><label>Beschreibung / Hinweise (optional)</label><textarea class="input" id="f_ev_desc" rows="2" placeholder="Wichtige Infos zum Termin…">' + esc(ev && ev.description ? ev.description : "") + '</textarea></div>' +
+      hubFields +
+      '<div class="action-bar"><button type="button" class="btn" onclick="REMK_APP.closeSheet()">Abbrechen</button><button type="button" class="btn primary" onclick="REMK_MOD_KALENDER.saveForm(\'' + (editId || "") + '\')">Speichern</button></div>';
+
+    app.openSheet(ev ? "Termin bearbeiten" : "Neuer Termin", body, { replace: true });
+  }
+
+  function saveForm(editId) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE;
+    var title = (document.getElementById("f_ev_title").value || "").trim();
+    if (!title) { app.toast("Bitte Titel eingeben."); return; }
+    var dt = document.getElementById("f_ev_date").value || selectedDate;
+    var endDt = (document.getElementById("f_ev_enddate") && document.getElementById("f_ev_enddate").value) || "";
+    if (endDt && endDt < dt) endDt = "";
+    var tm = (document.getElementById("f_ev_time").value || "").trim();
+    var endTm = (document.getElementById("f_ev_endtime") && document.getElementById("f_ev_endtime").value || "").trim();
+    var loc = (document.getElementById("f_ev_loc") && document.getElementById("f_ev_loc").value || "").trim();
+    var desc = (document.getElementById("f_ev_desc") && document.getElementById("f_ev_desc").value || "").trim();
+
+    var ex = editId ? (app.state.kalender || []).find(function (x) { return x.id === editId; }) : null;
+    if (ex && ex.source === "device") {
+      // Direkt im Android-Kalender aktualisieren
+      if (hasNativeCalBridge() && typeof global.RemkAndroidBridge.updateDeviceCalendarEventNative === "function" && ex.eventId) {
+        var allDay = !tm;
+        var sMs = new Date(dt + "T" + (tm || "00:00") + ":00").getTime();
+        var eBase = endDt || dt;
+        var eMs = allDay ? (new Date(eBase + "T23:59:00").getTime() + 60000) : new Date(eBase + "T" + (endTm || tm || "10:00") + ":00").getTime();
+        if (eMs <= sMs) eMs = sMs + 3600000;
+        var res = JSON.parse(global.RemkAndroidBridge.updateDeviceCalendarEventNative(ex.eventId, title, sMs, eMs, allDay, loc, desc) || "{}");
+        if (!res.ok) { app.toast(res.error || "Änderung im Handy-Kalender fehlgeschlagen."); return; }
+      }
+      ex.title = title; ex.date = dt; ex.endDate = endDt; ex.time = tm; ex.endTime = endTm; ex.location = loc; ex.description = desc;
+      app.closeSheet(true);
+      app.commit("Handy-Termin aktualisiert");
+      return;
+    }
+
+    var u = app.getActiveUser();
+    var pIds = Array.from(document.querySelectorAll('input[name="ev_p"]:checked')).map(function (e) { return e.value; });
+    if (!pIds.length) pIds = [u.id];
+    var vis = (document.getElementById("f_ev_vis") && document.getElementById("f_ev_vis").value) || "family";
+    // Auto-Sichtbarkeit auf "extended" anheben, wenn Großeltern/Mutter eingeladen sind!
+    var hasGrand = pIds.some(function (pid) {
+      var m = (app.state.members || []).find(function (x) { return x.id === pid; });
+      return m && m.role === "grandparent";
+    });
+    if (hasGrand && vis === "family") vis = "extended";
+
+    var reqRsvp = !!(document.getElementById("f_ev_rsvp") && document.getElementById("f_ev_rsvp").checked) && pIds.some(function (pid) { return pid !== u.id; });
+    var cat = B.learnTerm(app.state, "calCat", (document.getElementById("f_ev_cat") && document.getElementById("f_ev_cat").value) || "Familie") || "Familie";
+
+    var data = {
+      title: title, date: dt, endDate: endDt, time: tm, endTime: endTm,
+      location: loc, description: desc, category: cat, visibility: vis,
+      personIds: pIds, requiresRsvp: reqRsvp, createdBy: (ex && ex.createdBy) || u.id
+    };
+
+    var savedEv = null;
+    if (ex) {
+      Object.assign(ex, data);
+      savedEv = ex;
+      app.closeSheet(true);
+      app.commit("Termin aktualisiert");
+    } else {
+      var initRsvp = {};
+      if (reqRsvp && pIds.indexOf(u.id) >= 0) {
+        initRsvp[u.id] = { status: "accepted", note: "", updatedAt: B.nowIso(), name: u.name };
+      }
+      savedEv = Object.assign({ id: B.uid("ev"), comments: [], rsvp: initRsvp }, data);
+      app.state.kalender.push(savedEv);
+      selectedDate = dt;
+      app.closeSheet(true);
+      app.commit(reqRsvp ? "Termin erstellt & Einladung gesendet" : "Termin erstellt");
+    }
+
+    // Push-Einladung an andere eingeladene Teilnehmer
+    if (reqRsvp && B.isCloudConnected(app.state) && typeof B.sbSendTaskPush === "function") {
+      var targetCloudIds = [];
+      pIds.forEach(function (pid) {
+        if (pid === u.id) return;
+        var m = (app.state.members || []).find(function (x) { return x && x.id === pid && x.cloudUserId; });
+        if (m && targetCloudIds.indexOf(m.cloudUserId) < 0) targetCloudIds.push(m.cloudUserId);
+      });
+      if (targetCloudIds.length) {
+        B.sbSendTaskPush(app.state, {
+          eventType: "task_assigned",
+          taskId: savedEv.id,
+          taskTitle: "Termin-Einladung: " + savedEv.title + " (" + formatDateDe(savedEv.date) + ")",
+          actorName: u.name,
+          targetUserIds: targetCloudIds
+        }).catch(function () {});
+      }
+    }
+
+    if (app.state.syncConfig && app.state.syncConfig.calAutoSync) {
+      setTimeout(function () { syncNativeCalendar(true); }, 350);
+    }
+  }
+
+  function remove(id) {
+    var app = global.REMK_APP;
+    var ex = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (ex && ex.source === "device" && ex.eventId && hasNativeCalBridge() && typeof global.RemkAndroidBridge.deleteDeviceCalendarEventNative === "function") {
+      global.RemkAndroidBridge.deleteDeviceCalendarEventNative(ex.eventId);
+    }
+    app.state.kalender = (app.state.kalender || []).filter(function (x) { return x.id !== id; });
+    app.closeSheet(true);
+    app.commit("Termin gelöscht");
+    if (app.state.syncConfig && app.state.syncConfig.calAutoSync) {
+      setTimeout(function () { syncNativeCalendar(true); }, 350);
+    }
+  }
+
+  // ---- ANDROID-KALENDER-SYNC, QUELLEN-AUSWAHL & SCHICHTPLAN-SETUP ----
+  function hasNativeCalBridge() {
+    var b = global.RemkAndroidBridge;
+    return !!(b && typeof b.hasCalendarPermission === "function" && typeof b.syncHubCalendarEventsNative === "function");
+  }
+
+  function buildNativeExportEvents(app) {
+    var out = [];
+    (app.state.kalender || []).forEach(function (ev) {
+      if (!ev || !ev.date || ev.source === "device") return;
+      var tm = (ev.time && /^\d{2}:\d{2}$/.test(ev.time)) ? ev.time : "09:00";
+      var startMs = new Date(ev.date + "T" + tm + ":00").getTime();
+      if (isNaN(startMs)) return;
+      var endBase = ev.endDate || ev.date;
+      var endMs = (ev.endTime && /^\d{2}:\d{2}$/.test(ev.endTime))
+        ? new Date(endBase + "T" + ev.endTime + ":00").getTime()
+        : (startMs + 3600000);
+      if (isNaN(endMs) || endMs <= startMs) endMs = startMs + 3600000;
+      out.push({ uid: ev.id, title: ev.title, startMs: startMs, endMs: endMs, allDay: !ev.time, description: ev.description || "" });
+    });
+    return out;
+  }
+
+  function syncNativeCalendar(silent) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE;
+    if (!app || !hasNativeCalBridge()) {
+      if (!silent && app) app.toast("Handy-Kalender-Sync ist nur in der Android-App verfügbar.");
+      return { ok: false };
+    }
+    if (_nativeSyncBusy) return { ok: false };
+    var b = global.RemkAndroidBridge;
+    if (!b.hasCalendarPermission()) {
+      if (!silent) { b.requestCalendarPermission(); app.toast("Bitte Kalender-Zugriff erlauben und erneut tippen."); }
+      return { ok: false };
+    }
+    _nativeSyncBusy = true;
+    try {
+      var cfg = app.state.syncConfig || {};
+      var dir = cfg.calSyncDirection || "two_way";
+      var exported = 0, imported = 0;
+
+      var expRes = JSON.parse(b.syncHubCalendarEventsNative(JSON.stringify(buildNativeExportEvents(app))) || "{}");
+      if (expRes && expRes.ok) exported = expRes.syncedCount || 0;
+
+      if (dir === "two_way") {
+        var startMs = new Date(B.todayIso(-7) + "T00:00:00").getTime();
+        var endMs = new Date(B.todayIso(120) + "T23:59:59").getTime();
+        var allowedJson = Array.isArray(cfg.calSelectedDeviceIds) ? JSON.stringify(cfg.calSelectedDeviceIds) : "";
+        var rawImp = (typeof b.readDeviceCalendarEventsFilteredNative === "function")
+          ? b.readDeviceCalendarEventsFilteredNative(startMs, endMs, allowedJson)
+          : b.readDeviceCalendarEventsNative(startMs, endMs);
+        var impRes = JSON.parse(rawImp || "{}");
+        if (impRes && impRes.ok && Array.isArray(impRes.events)) {
+          var u = app.getActiveUser();
+          var kept = (app.state.kalender || []).filter(function (x) { return x && x.source !== "device"; });
+          impRes.events.forEach(function (de) {
+            if (!de || !de.title || !de.date) return;
+            kept.push({
+              id: de.extId || B.uid("dev"),
+              eventId: de.eventId || 0,
+              source: "device",
+              calendarId: de.calendarId || 0,
+              calendarName: de.calendarName || "Handy-Kalender",
+              calendarColor: de.calendarColor || "#10B981",
+              writable: !!de.writable,
+              title: de.title,
+              date: de.date,
+              endDate: de.endDate || "",
+              time: de.allDay ? "" : (de.time || ""),
+              endTime: de.allDay ? "" : (de.endTime || ""),
+              location: de.location || "",
+              description: de.description || "",
+              category: de.calendarName || "Handy-Kalender",
+              visibility: "private",
+              personIds: [u.id],
+              createdBy: u.id,
+              comments: []
+            });
+            imported++;
+          });
+          app.state.kalender = kept;
+        }
+      }
+      cfg.calLastSyncAt = B.nowIso();
+      B.saveState(app.state);
+      app.render();
+      if (!silent) app.toast("Kalender synchronisiert (" + imported + " importiert, " + exported + " exportiert)");
+      return { ok: true, exported: exported, imported: imported };
+    } catch (e) {
+      if (!silent) app.toast("Kalender-Sync fehlgeschlagen.");
+      return { ok: false };
+    } finally {
+      _nativeSyncBusy = false;
+    }
+  }
+
+  function openSyncSheet(replace) {
+    var app = global.REMK_APP, B = global.REMK_BRIDGE, esc = B.esc;
+    var cfg = app.state.syncConfig = app.state.syncConfig || {};
+    var hasNative = hasNativeCalBridge();
+    var hasPerm = hasNative && global.RemkAndroidBridge.hasCalendarPermission();
+    var dir = cfg.calSyncDirection || "two_way";
+
+    // Android-Kalender-Checkliste laden
+    var calListHtml = "";
+    if (hasNative && hasPerm && typeof global.RemkAndroidBridge.listDeviceCalendarsNative === "function") {
+      var calRes = JSON.parse(global.RemkAndroidBridge.listDeviceCalendarsNative() || "{}");
+      var cals = (calRes && calRes.ok && Array.isArray(calRes.calendars)) ? calRes.calendars : [];
+      var selIds = Array.isArray(cfg.calSelectedDeviceIds) ? cfg.calSelectedDeviceIds : null;
+      if (cals.length) {
+        calListHtml =
+          '<div class="ios-sec-lbl">Welche Handy-Kalender importieren?</div>' +
+          '<div class="calm-card" style="padding:8px 10px;margin-bottom:10px;">' +
+            cals.map(function (c) {
+              var checked = !selIds || !selIds.length || selIds.indexOf(c.id) >= 0;
+              return '<label class="chk-line" style="padding:6px 0;"><input type="checkbox" name="cal_dev_pick" value="' + c.id + '" ' + (checked ? "checked" : "") + ' onchange="REMK_MOD_KALENDER.saveDeviceCalSelection()">' +
+                '<span class="dot" style="background:' + esc(c.color || "#10B981") + ';"></span>' +
+                '<span style="flex:1;"><strong>' + esc(c.name) + '</strong>' + (c.account ? ' <span style="font-size:0.7rem;color:var(--text-muted);">(' + esc(c.account) + ')</span>' : '') + '</span></label>';
+            }).join("") +
+          '</div>';
+      }
+    }
+
+    // Schichtplan-Anker
+    var admin = (app.state.members || []).find(function (m) { return m && Array.isArray(m.shiftPattern) && m.shiftPattern.length > 0; }) || app.getActiveUser();
+    var patStr = (admin && Array.isArray(admin.shiftPattern)) ? admin.shiftPattern.join(",") : "";
+    var ancStr = (admin && admin.shiftAnchorDate) ? admin.shiftAnchorDate : B.todayIso(0);
+
+    var body =
+      '<div class="ios-sec-lbl">Handy-Kalender (2-Wege-Sync)</div>' +
+      '<div class="calm-card" style="padding:12px;margin-bottom:10px;">' +
+        (hasNative
+          ? ((!hasPerm ? '<button type="button" class="btn primary sm" style="width:100%;margin-bottom:8px;" onclick="REMK_MOD_KALENDER.requestNativePermission()">Kalender-Zugriff erlauben</button>' : '') +
+            '<div class="field"><label>Sync-Richtung</label><select id="cal_native_dir" onchange="REMK_MOD_KALENDER.setNativeDirection(this.value)">' +
+              '<option value="two_way" ' + (dir === "two_way" ? "selected" : "") + '>2-Wege (RE:MK ↔ Handy-Kalender)</option>' +
+              '<option value="export" ' + (dir === "export" ? "selected" : "") + '>Nur Export (RE:MK → Handy)</option>' +
+            '</select></div>' +
+            '<button type="button" class="btn primary sm" style="width:100%;" onclick="REMK_MOD_KALENDER.syncNativeCalendar(false)">↻ Jetzt abgleichen</button>')
+          : '<div style="font-size:0.78rem;color:var(--text-muted);">Handy-Kalender-Sync ist in der installierten Android-App verfügbar.</div>') +
+      '</div>' +
+      calListHtml +
+      '<div class="ios-sec-lbl">Schichtplan (fester Datums-Anker)</div>' +
+      '<div class="calm-card" style="padding:12px;margin-bottom:10px;">' +
+        '<div class="field"><label>Rhythmus (Komma-getrennt: F, S, N, Frei)</label><input class="input" id="f_sh_pat" value="' + esc(patStr) + '" placeholder="z. B. F,F,S,S,N,N,Frei,Frei"></div>' +
+        '<div class="field"><label>Startdatum von Tag 1 (bleibt fest verankert)</label><input type="date" class="input" id="f_sh_anc" value="' + esc(ancStr) + '"></div>' +
+        '<button type="button" class="btn sm cyan" style="width:100%;" onclick="REMK_MOD_KALENDER.saveShiftConfig()">Schichtplan speichern</button>' +
+      '</div>';
+
+    app.openSheet("Kalender-Einstellungen", body, { replace: !!replace });
+  }
+
+  function saveDeviceCalSelection() {
+    var app = global.REMK_APP;
+    var ids = Array.from(document.querySelectorAll('input[name="cal_dev_pick"]:checked')).map(function (el) { return parseInt(el.value, 10); }).filter(function (n) { return !isNaN(n) && n > 0; });
+    app.state.syncConfig = app.state.syncConfig || {};
+    app.state.syncConfig.calSelectedDeviceIds = ids;
+    global.REMK_BRIDGE.saveState(app.state);
+  }
+
+  function saveShiftConfig() {
+    var app = global.REMK_APP;
+    var raw = String((document.getElementById("f_sh_pat") && document.getElementById("f_sh_pat").value) || "").trim();
+    var anc = String((document.getElementById("f_sh_anc") && document.getElementById("f_sh_anc").value) || global.REMK_BRIDGE.todayIso(0));
+    var target = (app.state.members || []).find(function (m) { return m && Array.isArray(m.shiftPattern) && m.shiftPattern.length > 0; }) || app.getActiveUser();
+    if (!target) return;
+    target.shiftPattern = raw ? raw.split(",").map(function (x) { return x.trim(); }).filter(Boolean) : [];
+    target.shiftAnchorDate = anc;
+    app.commit("Schichtplan mit festem Startdatum gespeichert");
+  }
+
+  function requestNativePermission() {
+    if (hasNativeCalBridge()) {
+      global.RemkAndroidBridge.requestCalendarPermission();
+      setTimeout(function () { openSyncSheet(true); }, 1800);
+    }
+  }
+
+  function setNativeDirection(dir) {
+    global.REMK_APP.state.syncConfig = global.REMK_APP.state.syncConfig || {};
+    global.REMK_APP.state.syncConfig.calSyncDirection = dir === "export" ? "export" : "two_way";
+    global.REMK_APP.commit("Sync-Richtung gespeichert");
+  }
+
+  function exportIcs(id) {
+    var app = global.REMK_APP;
+    var ev = (app.state.kalender || []).find(function (x) { return x.id === id; });
+    if (!ev) return;
+    var ics = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//REMK//HUB//DE", "BEGIN:VEVENT",
+      "UID:" + ev.id + "@remk.eu",
+      "DTSTART:" + ev.date.replace(/-/g, "") + "T" + (ev.time || "09:00").replace(":", "") + "00",
+      "SUMMARY:" + ev.title, "END:VEVENT", "END:VCALENDAR"
+    ].join("\r\n");
+    var b64 = btoa(unescape(encodeURIComponent(ics)));
+    global.REMK_BRIDGE.openMediaFileSmart("REMK_" + ev.date + ".ics", "text/calendar", "data:text/calendar;base64," + b64, false);
+    app.toast(".ics-Datei erstellt");
+  }
+
+  global.REMK_MOD_KALENDER = {
+    render: render,
+    renderEventRow: renderEventCard,
+    getShiftForIso: getShiftForIso,
+    shiftBadgeHtml: shiftBadgeHtml,
+    formatDateDe: formatDateDe,
+    selectDate: function (d) { selectedDate = d; global.REMK_APP.render(); },
+    setSource: function (src) { sourceFilter = src; global.REMK_APP.render(); },
+    setPerson: function (p) { filterPerson = p; global.REMK_APP.render(); },
+    toggleRoutines: function () { hideRoutines = !hideRoutines; global.REMK_APP.render(); },
+    setView: function (v) { viewMode = v; global.REMK_APP.render(); },
+    setHorizon: function (d) { deadlineHorizon = d; global.REMK_APP.render(); },
+    shiftMonth: function (delta) { monthOffset += delta; global.REMK_APP.render(); },
+    jumpToday: function () { monthOffset = 0; selectedDate = global.REMK_BRIDGE.todayIso(0); global.REMK_APP.render(); },
+    openDetail: openDetail, respondRsvp: respondRsvp, saveComment: saveComment,
+    quickMoveEvent: quickMoveEvent, copyDeviceToHub: copyDeviceToHub,
+    openForm: openForm, openQuickSlot: function (tm) { openForm("", tm); }, saveForm: saveForm, remove: remove,
+    openSyncSheet: openSyncSheet, syncNativeCalendar: syncNativeCalendar,
+    saveDeviceCalSelection: saveDeviceCalSelection, saveShiftConfig: saveShiftConfig,
+    requestNativePermission: requestNativePermission, setNativeDirection: setNativeDirection,
+    exportIcs: exportIcs
+  };
+})(window);
