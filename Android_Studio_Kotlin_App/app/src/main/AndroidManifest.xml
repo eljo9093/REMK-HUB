@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Internet, Kamera/Barcode, Audio, Vibration, Display-Wachhalter & Services -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- GPS & Outdoor-Tracking (Laufen, Wandern, Radfahren) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Benachrichtigungen, Hardware-Schrittzaehler, BLE & 2-Wege-Kalender -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- Android Health Connect (Schritte, Ausdauer/Wandern, Puls, Distanz, Hoehenmeter, Kalorien) -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_ELEVATION_GAINED" />
+    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+
+    <queries>
+        <!-- Health Connect & Spracherkennung -->
+        <package android:name="com.google.android.apps.healthdata" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- HTTPS App-Links / Browser-Fallback (Google-Play-konform) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <!-- Kuratierte Banking-Apps (DE) -->
+        <package android:name="com.starfinanz.smob.android.sfinanzstatus" />
+        <package android:name="de.fiducia.smartphone.android.banking.vr" />
+        <package android:name="com.ing.diba.mbanking" />
+        <package android:name="com.dkbcodefactory.banking" />
+        <package android:name="de.c24.bank" />
+        <package android:name="de.comdirect.android" />
+        <package android:name="de.postbank.finanzassistent" />
+        <package android:name="com.db.pwcc.dbmobile" />
+        <package android:name="de.commerzbanking.mobil" />
+        <package android:name="de.number26.android" />
+        <package android:name="de.traderepublic.app" />
+        <package android:name="com.paypal.android.p2pmobile" />
+        <package android:name="com.myklarnamobile" />
+        <!-- Kuratierte Schul- & Lern-Apps -->
+        <package android:name="com.grupet.web.app" />
+        <package android:name="app.sdui.android" />
+        <package android:name="com.foxeducation.schoolfox" />
+        <package android:name="de.iserv.android" />
+        <package android:name="com.moodle.moodlemobile" />
+        <package android:name="com.solocode.anton" />
+        <!-- Kuratierte Cloud- & Alltags-Apps -->
+        <package android:name="com.google.android.apps.docs" />
+        <package android:name="com.google.android.apps.photos" />
+        <package android:name="com.microsoft.skydrive" />
+        <package android:name="com.dropbox.android" />
+        <package android:name="com.nextcloud.client" />
+        <package android:name="com.whatsapp" />
+        <package android:name="de.hafas.android.db" />
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:hardwareAccelerated="true"
+        android:theme="@style/Theme.RemkStudy">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="REMK_OPEN_TASK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="remk" android:host="app" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- RE:MK Study Audio Foreground Service & Reminder -->
+        <service
+            android:name=".StudyAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".StudyReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="eu.remk.hub.SMART_REMINDER" />
+            </intent-filter>
+        </receiver>
+
+        <!-- WIDGET 1: RE:MK Quick-Capture & Fokus (4x1) + Zentraler Action-Receiver (Watch, Lockscreen & Widgets) -->
+        <receiver
+            android:name=".RemkWidgetProvider"
+            android:exported="true"
+            android:label="RE:MK 1. Quick-Capture &amp; Fokus">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="eu.remk.hub.ACTION_ADD_WATER_250" />
+                <action android:name="eu.remk.hub.ACTION_TOGGLE_MEAL_SLOT" />
+                <action android:name="eu.remk.hub.ACTION_TOGGLE_SHOP_ITEM" />
+                <action android:name="eu.remk.hub.ACTION_SHOP_PAGE_STEP" />
+                <action android:name="eu.remk.hub.ACTION_OPEN_LOCKSCREEN_QUICK" />
+                <action android:name="eu.remk.hub.ACTION_WORKOUT_STEP_WEIGHT" />
+                <action android:name="eu.remk.hub.ACTION_WORKOUT_STEP_REPS" />
+                <action android:name="eu.remk.hub.ACTION_WORKOUT_COMPLETE_SET" />
+                <action android:name="eu.remk.hub.ACTION_STARTER_WEIGHT_HELP" />
+                <action android:name="eu.remk.hub.ACTION_TOGGLE_COACH_MUTE" />
+                <action android:name="eu.remk.hub.ACTION_START_TIMER_90" />
+                <action android:name="eu.remk.hub.ACTION_WATCH_COMPLETE_SET" />
+                <action android:name="eu.remk.hub.ACTION_WATCH_LOG_CUSTOM_SET" />
+                <action android:name="eu.remk.hub.ACTION_WATCH_ADD_REST_30" />
+                <action android:name="eu.remk.hub.ACTION_WEAR_SYNC_EVENT" />
+                <action android:name="eu.remk.hub.ACTION_COCKPIT_ROTATE_BODY" />
+                <action android:name="eu.remk.hub.ACTION_COCKPIT_TOGGLE_VIEW" />
+                <action android:name="eu.remk.hub.ACTION_COCKPIT_TOGGLE_QUEST" />
+                <action android:name="eu.remk.hub.ACTION_WORKOUT_SWITCH_EX" />
+                <action android:name="eu.remk.hub.ACTION_NATIVE_REST_DONE" />
+                <action android:name="eu.remk.hub.ACTION_REFRESH_WIDGETS" />
+                <action android:name="eu.remk.hub.ACTION_LIST_ITEM_TOGGLE" />
+                <action android:name="eu.remk.hub.ACTION_LIST_UNDO" />
+                <action android:name="eu.remk.hub.ACTION_GYM_UNDO" />
+                <action android:name="eu.remk.hub.ACTION_GYM_REST_SKIP" />
+                <action android:name="eu.remk.hub.ACTION_GYM_TOGGLE_RESTDAY" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/remk_w1_quick_focus_info" />
+        </receiver>
+
+        <!-- WIDGET 2: RE:MK Scroll-Liste (4x3 / 4x4) + RemoteViewsService -->
+        <receiver
+            android:name=".RemkScrollListWidgetProvider"
+            android:exported="true"
+            android:label="RE:MK 2. Scroll-Liste">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/remk_w2_scroll_list_info" />
+        </receiver>
+
+        <service
+            android:name=".RemkScrollListWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- WIDGET 3: RE:MK Gym-Cockpit (4x3) -->
+        <receiver
+            android:name=".RemkGymCockpitWidgetProvider"
+            android:exported="true"
+            android:label="RE:MK 3. Gym-Cockpit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/remk_w3_gym_cockpit_info" />
+        </receiver>
+
+        <!-- WIDGET 4: RE:MK 360 Smart-Cockpit (4x4 / 4x5) -->
+        <receiver
+            android:name=".RemkSmartCockpitWidgetProvider"
+            android:exported="true"
+            android:label="RE:MK 4. 360° Smart-Cockpit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/remk_w4_smart_cockpit_info" />
+        </receiver>
+
+        <activity
+            android:name=".RemkWidgetConfigActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" />
+
+        <!-- Natives Quick-Input-Popup & Sperrbildschirm-Cockpit -->
+        <activity
+            android:name=".RemkQuickInputActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <activity
+            android:name=".RemkLockscreenActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true" />
+
+        <service
+            android:name=".RemkLockscreenService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays user-scheduled shopping list or workout checklist directly over lockscreen" />
+        </service>
+
+        <receiver
+            android:name=".RemkLockscreenReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="eu.remk.hub.ACTION_LOCK_ROUTINE_START" />
+                <action android:name="eu.remk.hub.ACTION_LOCK_ROUTINE_STOP" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".RemkBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    
+        <!-- RE:MK v41.8 Firebase Cloud Messaging (Echtzeit-Push fuer Aufgaben & Stupser) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="remk_hub_push_channel_v418" />
+
+        <service
+            android:name=".RemkFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+    </application>
+</manifest>
