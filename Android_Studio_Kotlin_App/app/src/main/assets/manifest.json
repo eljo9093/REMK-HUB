@@ -1,0 +1,25 @@
+{
+  "name": "RE:MK Modular Beta v41.4",
+  "short_name": "RE:MK",
+  "description": "Das modulare RE:MK All-in-One Ökosystem: RE:MK 360°, RE:MK Study & Alltags-HUB in einer App.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#060910",
+  "theme_color": "#ff5e00",
+  "icons": [
+    {
+      "src": "app-360/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "app-360/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
