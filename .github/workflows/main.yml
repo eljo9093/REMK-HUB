@@ -1,0 +1,124 @@
+name: Build RE:MK Modularsystem v42.1 Voll-APK (AAB + APK)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Vollstaendigkeit & JS-Syntax pruefen
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const vm = require("vm");
+            const root = "Android_Studio_Kotlin_App/app/src/main/assets";
+            const required = [
+              "index.html", "remk-styles.css", "remk-data-bridge.js", "manifest.json", "sw.js", "datenschutz.html",
+              "modules/remk-bus.js", "modules/remk-wheel.js", "modules/cafm-aufgaben.js", "modules/cafm-bilder.js",
+              "modules/cafm-finanzen.js", "modules/cafm-kalender.js", "modules/cafm-lager-einkauf.js",
+              "modules/cafm-objekte-dms.js", "modules/cafm-personen.js", "modules/cafm-verleih.js", "modules/cafm-zaehler.js",
+              "app-360/index.html", "app-study/index.html"
+            ];
+            for (const rel of required) {
+              const p = path.join(root, rel);
+              if (!fs.existsSync(p)) {
+                console.error("FEHLENDE DATEI:", p);
+                process.exit(1);
+              }
+              if (rel.endsWith(".js")) {
+                new vm.Script(fs.readFileSync(p, "utf8"), { filename: rel });
+              }
+            }
+            const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+            const matches = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+            matches.forEach((m, i) => {
+              new vm.Script(m[1], { filename: "index.html#inline-" + i });
+            });
+            console.log("OK: Alle 19 Pflicht-Assets vorhanden & alle HUB-Skripte syntaxfehlerfrei (" + matches.length + " Inline-Skripte geprueft).");
+          '
+
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Gradle 8.11.1 einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Firebase google-services.json vorbereiten (falls Secret hinterlegt)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          GS_FILE="$GITHUB_WORKSPACE/Android_Studio_Kotlin_App/app/google-services.json"
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > "$GS_FILE"
+            echo "Firebase google-services.json aus GitHub Secret geladen."
+          elif [ -f "$GS_FILE" ]; then
+            echo "Firebase google-services.json direkt im Repository gefunden."
+          else
+            echo "Hinweis: Kein google-services.json vorhanden — Build laeuft ohne aktives FCM."
+          fi
+
+      - name: Upload-Keystore vorbereiten
+        id: keystore
+        env:
+          HUB_KEYSTORE_BASE64: ${{ secrets.HUB_KEYSTORE_BASE64 }}
+          HUB_KEYSTORE_PASS: ${{ secrets.HUB_KEYSTORE_PASS }}
+          HUB_KEY_ALIAS: ${{ secrets.HUB_KEY_ALIAS }}
+          HUB_KEY_PASS: ${{ secrets.HUB_KEY_PASS }}
+        run: |
+          KS_FILE="$GITHUB_WORKSPACE/Android_Studio_Kotlin_App/app/remk_hub_upload.jks"
+          if [ -n "$HUB_KEYSTORE_BASE64" ]; then
+            echo "$HUB_KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
+            echo "generated=false" >> $GITHUB_OUTPUT
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -storepass "RemkHub2026!" \
+              -alias "remk_hub_key" \
+              -keypass "RemkHub2026!" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=RE:MK Modularsystem, OU=Coaching, O=Jochen Rube, L=Kuenzelsau, C=DE"
+            echo "generated=true" >> $GITHUB_OUTPUT
+          fi
+          echo "ks_path=$KS_FILE" >> $GITHUB_OUTPUT
+
+      - name: Release App Bundle (.aab) & Release APK bauen
+        working-directory: Android_Studio_Kotlin_App
+        env:
+          HUB_KEYSTORE_PATH: ${{ steps.keystore.outputs.ks_path }}
+          HUB_KEYSTORE_PASS: ${{ secrets.HUB_KEYSTORE_PASS || 'RemkHub2026!' }}
+          HUB_KEY_ALIAS: ${{ secrets.HUB_KEY_ALIAS || 'remk_hub_key' }}
+          HUB_KEY_PASS: ${{ secrets.HUB_KEY_PASS || 'RemkHub2026!' }}
+        run: |
+          gradle :app:bundleRelease :app:assembleRelease --no-daemon
+
+      - name: Artefakte benennen
+        run: |
+          mkdir -p dist
+          cp Android_Studio_Kotlin_App/app/build/outputs/bundle/release/app-release.aab dist/REMK-ModularSystem-v42.1-VollAPK-PlayStore.aab
+          cp Android_Studio_Kotlin_App/app/build/outputs/apk/release/app-release.apk dist/REMK-ModularSystem-v42.1-VollAPK-Release.apk
+
+      - name: Play Store AAB + Release APK hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: REMK-ModularSystem-v42.1-VollAPK-AAB-APK
+          path: dist/
+
+      - name: Upload-Keystore sichern (falls neu erzeugt)
+        if: steps.keystore.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Upload-Keystore-HUB-BITTE-SICHERN
+          path: Android_Studio_Kotlin_App/app/remk_hub_upload.jks
