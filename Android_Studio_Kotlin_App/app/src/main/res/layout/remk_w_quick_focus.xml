@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w1_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/remk_widget_bg"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:id="@+id/w1_mode_badge"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="⚡ RE:MK QUICK-CAPTURE"
+            android:textColor="@color/remk_w_accent"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/w1_water_stat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="💧 0,0 L"
+            android:textColor="@color/remk_w_blue"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:paddingEnd="8dp" />
+
+        <TextView
+            android:id="@+id/w1_btn_config"
+            android:layout_width="32dp"
+            android:layout_height="26dp"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_slate"
+            android:text="⚙"
+            android:textColor="@color/remk_w_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Mode A: Quick-Capture 4x 48dp Actions -->
+    <LinearLayout
+        android:id="@+id/w1_capture_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/w1_act_task"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_slate"
+            android:text="+ Aufgabe"
+            android:textColor="@color/remk_w_text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+
+        <TextView
+            android:id="@+id/w1_act_voice"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_slate"
+            android:text="🎤 Diktat"
+            android:textColor="@color/remk_w_text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+
+        <TextView
+            android:id="@+id/w1_act_scan"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_slate"
+            android:text="📷 Scan"
+            android:textColor="@color/remk_w_text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+
+        <TextView
+            android:id="@+id/w1_act_water"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_blue"
+            android:text="💧 +250"
+            android:textColor="@color/remk_w_text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+    </LinearLayout>
+
+    <!-- Mode B: Tages-Fokus (Study / Makros / Vital / HUB Heute) -->
+    <LinearLayout
+        android:id="@+id/w1_focus_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/w1_focus_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="RE:MK Tages-Fokus"
+                android:textColor="@color/remk_w_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:singleLine="true"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/w1_focus_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Tippe für Details"
+                android:textColor="@color/remk_w_text_muted"
+                android:textSize="11sp"
+                android:singleLine="true"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/w1_focus_cta"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:minWidth="84dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:gravity="center"
+            android:background="@drawable/remk_w_pill_green"
+            android:text="▶ Start"
+            android:textColor="@color/remk_w_text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
